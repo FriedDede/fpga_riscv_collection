@@ -218,10 +218,13 @@ module axi_lite_demux #(
       .data_o  ( slv_aw_chan_select_out_flat  )
     );
     assign slv_aw_chan = slv_aw_chan_select_out_flat;
+    // Questa 2023.4 fails to resolve the struct field slv_aw_chan.aw (vsim-3043): slice it from the flat vector
+    aw_chan_t slv_aw_chan_aw;
+    assign slv_aw_chan_aw = aw_chan_t'(slv_aw_chan_select_out_flat[$bits(aw_chan_select_t)-1:$bits(select_t)]);
 
     // replicate AW channel to the request output
     for (genvar i = 0; i < NoMstPorts; i++) begin : gen_mst_aw
-      assign mst_reqs_o[i].aw       = slv_aw_chan.aw;
+      assign mst_reqs_o[i].aw       = slv_aw_chan_aw;
       assign mst_reqs_o[i].aw_valid = mst_aw_valids[i];
       assign mst_aw_readies[i]      = mst_resps_i[i].aw_ready;
     end
@@ -380,10 +383,13 @@ module axi_lite_demux #(
       .data_o  ( slv_ar_chan_select_out_flat  )
     );
     assign slv_ar_chan = slv_ar_chan_select_out_flat;
+    // Questa 2023.4 fails to resolve the struct field slv_ar_chan.ar (vsim-3043): slice it from the flat vector
+    ar_chan_t slv_ar_chan_ar;
+    assign slv_ar_chan_ar = ar_chan_t'(slv_ar_chan_select_out_flat[$bits(ar_chan_select_t)-1:$bits(select_t)]);
 
     // replicate AR channel
     for (genvar i = 0; i < NoMstPorts; i++) begin : gen_mst_ar
-      assign mst_reqs_o[i].ar       = slv_ar_chan.ar;
+      assign mst_reqs_o[i].ar       = slv_ar_chan_ar;
       assign mst_reqs_o[i].ar_valid = ~r_fifo_full & slv_ar_valid &
                                        (slv_ar_chan.select == select_t'(i));
     end
