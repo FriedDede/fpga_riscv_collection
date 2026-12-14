@@ -23,7 +23,7 @@ module snitch_core_axi import snitch_pkg::*; import fpnew_pkg::*; import riscv_i
   parameter bit          RVE                = 0,
   /// Enable F and D Extension
   parameter bit          RVF                = 1,
-  parameter bit          RVD                = 1,
+  parameter bit          RVD                = 0,
   parameter bit          XDivSqrt           = 1,
   parameter bit          XF8                = 0,
   parameter bit          XF8ALT             = 0,

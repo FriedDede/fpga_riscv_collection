@@ -19,7 +19,7 @@
 
 VIVADO      ?= vivado
 PYTHON      ?= python3
-JOBS        ?= 8
+JOBS        ?= 4
 BUILD_DIR   ?= $(CURDIR)/build
 IP_CACHE    ?= $(CURDIR)/build/ip_cache
 # clocks in MHz: cores, cluster crossbars (and hbm channels), peripherals
