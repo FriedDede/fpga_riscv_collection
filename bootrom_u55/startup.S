@@ -12,6 +12,14 @@
   .option norvc
   .globl _prog_start
 _prog_start:
+#ifdef LINUX
+// vex2_linux: every hart enters the payload (e.g. OpenSBI) at DRAM 0x1000_0000 + 0x10000 with
+// a0 = mhartid and a1 = 0 (no device tree from the bootrom), no stack or trap handler needed
+  csrr    a0, mhartid
+  li      a1, 0
+  li      t0, 0x10010000
+  jr      t0
+#endif
 #ifndef MINI
 // initalize trap handler (riscv-mini: mtvec is read only, the vector is .text.trap at 0x1c0)
   la      t0, handle_trap

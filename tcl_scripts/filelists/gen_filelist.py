@@ -15,7 +15,7 @@
 #              VeeR snapshot, riscv-mini Tile, VexRiscv, VexiiRiscv): they are emitted as given, use absolute paths.
 # Usage: gen_filelist.py <core> --bootrom <bootrom_<core>.sv> [--veer-snapshot <dir>]
 #                        [--mini-rtl <Tile.sv>] [--vex-rtl <VexRiscvU55.v>]
-#                        [--vex2-rtl <VexiiRiscvU55.v>] > <core>.f
+#                        [--vex2-rtl <VexiiRiscvU55.v>] [--vex2-linux-rtl <VexiiRiscvU55Linux.v>] > <core>.f
 # Author: Andrea Motta
 
 import os
@@ -81,6 +81,13 @@ CORES = {
         # VexiiRiscvU55, generated from SpinalHDL in the build directory
         'extra': ['{vex2_rtl}', '{bootrom}'],
     },
+    'vex2_linux': {
+        'top': 'hw/cluster/tops/u55_vex2_linux_top.sv',
+        'globals': ['hw/infra/axi_pulp/include/axi/axi_assign.svh'],
+        'incdirs': [],
+        # VexiiRiscvU55Linux (coherent cluster), generated from SpinalHDL in the build directory
+        'extra': ['{vex2_linux_rtl}', '{bootrom}'],
+    },
 }
 # modules provided by Vivado (IPs, block designs, unisim primitives)
 EXTERNAL = {'hbm_interface', 'xlnx_clk_gen_cluster', 'xlnx_clk_gen_periph', 'ibuf', 'ibufds', 'bufg', 'ibufds_gte4', 'bufgce'}
@@ -143,11 +150,11 @@ def resolve_include(name, src, headers):
     return None
 
 
-def main(core, bootrom, veer_snapshot, mini_rtl, vex_rtl, vex2_rtl):
+def main(core, bootrom, veer_snapshot, mini_rtl, vex_rtl, vex2_rtl, vex2_linux_rtl):
     # build outputs of the run: bootrom, VeeR snapshot (veer.config), riscv-mini Tile (chisel),
     # VexRiscv and VexiiRiscv (SpinalHDL)
     fmt = {'bootrom': bootrom, 'veer_snapshot': veer_snapshot, 'mini_rtl': mini_rtl, 'vex_rtl': vex_rtl,
-           'vex2_rtl': vex2_rtl}
+           'vex2_rtl': vex2_rtl, 'vex2_linux_rtl': vex2_linux_rtl}
     cfg = {k: ([x.format(**fmt) for x in v] if isinstance(v, list) else v.format(**fmt))
            for k, v in CORES[core].items()}
     if core == 'veer' and not os.path.isfile(os.path.join(REPO, veer_snapshot, 'common_defines.vh')):
@@ -158,6 +165,8 @@ def main(core, bootrom, veer_snapshot, mini_rtl, vex_rtl, vex2_rtl):
         sys.exit(f'error: no VexRiscv rtl {vex_rtl}')
     if core == 'vex2' and not os.path.isfile(os.path.join(REPO, vex2_rtl)):
         sys.exit(f'error: no VexiiRiscv rtl {vex2_rtl}')
+    if core == 'vex2_linux' and not os.path.isfile(os.path.join(REPO, vex2_linux_rtl)):
+        sys.exit(f'error: no VexiiRiscv Linux cluster rtl {vex2_linux_rtl}')
     if not os.path.isfile(os.path.join(REPO, bootrom)):
         sys.exit(f'error: no bootrom {bootrom}')
     sources, headers = scan()
@@ -231,5 +240,7 @@ if __name__ == '__main__':
                     help='VexRiscvU55.v of the run, absolute or relative to the repo')
     ap.add_argument('--vex2-rtl', default='build/vex2/vexiiriscv/VexiiRiscvU55.v',
                     help='VexiiRiscvU55.v of the run, absolute or relative to the repo')
+    ap.add_argument('--vex2-linux-rtl', default='build/vex2_linux/vexiiriscv_linux/VexiiRiscvU55Linux.v',
+                    help='VexiiRiscvU55Linux.v of the run, absolute or relative to the repo')
     args = ap.parse_args()
-    main(args.core, args.bootrom, args.veer_snapshot, args.mini_rtl, args.vex_rtl, args.vex2_rtl)
+    main(args.core, args.bootrom, args.veer_snapshot, args.mini_rtl, args.vex_rtl, args.vex2_rtl, args.vex2_linux_rtl)

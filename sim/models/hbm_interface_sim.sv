@@ -9,8 +9,9 @@
 // specific language governing permissions and limitations under the License.
 
 // Description: simulation model of the hbm_interface block design (qdma_interface.tcl).
-//              S00 is a behavioral AXI4 memory (INCR/FIXED bursts, in order responses),
-//              S01..S11 are never ready, PCIe is not modeled and master_areset_o_0 is never
+//              S00..S03 are behavioral AXI4 memories (INCR/FIXED bursts, in order responses) on
+//              the same HBM contents (vex2_linux uses four channels, the other tops S00 only),
+//              S04..S11 are never ready, PCIe is not modeled and master_areset_o_0 is never
 //              asserted.
 //              Preload with +DRAM_HEX=<file> (objcopy -O verilog, addresses relative to HBM).
 // Author: Andrea Motta
@@ -108,16 +109,10 @@ module hbm_interface (
     output logic        master_areset_o_0
 );
 
-    logic clk;
-    assign clk = axi_clk_cluster_S00;
-
     assign pcie_mgt_0_txn    = '0;
     assign pcie_mgt_0_txp    = '0;
     assign master_areset_o_0 = 1'b0;
 
-    `HBM_SIM_UNUSED_CHANNEL_TIE(S01)
-    `HBM_SIM_UNUSED_CHANNEL_TIE(S02)
-    `HBM_SIM_UNUSED_CHANNEL_TIE(S03)
     `HBM_SIM_UNUSED_CHANNEL_TIE(S04)
     `HBM_SIM_UNUSED_CHANNEL_TIE(S05)
     `HBM_SIM_UNUSED_CHANNEL_TIE(S06)
@@ -142,83 +137,87 @@ module hbm_interface (
         return (burst == axi_pkg::BURST_FIXED) ? addr : addr + (34'd1 << size);
     endfunction
 
-    // -----------------
-    // read channel
-    // -----------------
-    logic        rd_busy;
-    logic [33:0] rd_addr;
-    logic [7:0]  rd_len;
-    logic [2:0]  rd_size;
-    logic [1:0]  rd_burst;
-
-    assign S00_AXI_0_arready = ~rd_busy;
-    assign S00_AXI_0_rvalid  = rd_busy;
-    assign S00_AXI_0_rlast   = rd_busy && (rd_len == '0);
-    assign S00_AXI_0_rresp   = axi_pkg::RESP_OKAY;
-    always_comb begin
-        for (int b = 0; b < 8; b++) begin
-            logic [33:0] a;
-            a = (rd_addr & ~34'h7) + b;
-            S00_AXI_0_rdata[8*b +: 8] = mem.exists(a) ? mem[a] : 8'h00;
-        end
+    // behavioral AXI4 memory on channel <prefix>, clocked by its axi_clk_cluster_<prefix>: one read and one
+    // write burst at a time, in order responses. All the channels share mem (the HBM address the
+    // channel drives selects the bytes, as in the block design)
+`define HBM_SIM_CHANNEL(prefix)                                                                   \
+    if (1) begin : gen_``prefix                                                                   \
+        logic        clk;                                                                         \
+        assign clk = axi_clk_cluster_``prefix;                                                    \
+        logic        rd_busy;                                                                     \
+        logic [33:0] rd_addr;                                                                     \
+        logic [7:0]  rd_len;                                                                      \
+        logic [2:0]  rd_size;                                                                     \
+        logic [1:0]  rd_burst;                                                                    \
+        assign prefix``_AXI_0_arready = ~rd_busy;                                                 \
+        assign prefix``_AXI_0_rvalid  = rd_busy;                                                  \
+        assign prefix``_AXI_0_rlast   = rd_busy && (rd_len == '0);                                \
+        assign prefix``_AXI_0_rresp   = axi_pkg::RESP_OKAY;                                       \
+        always_comb begin                                                                         \
+            for (int b = 0; b < 8; b++) begin                                                     \
+                logic [33:0] a;                                                                   \
+                a = (rd_addr & ~34'h7) + b;                                                       \
+                prefix``_AXI_0_rdata[8*b +: 8] = mem.exists(a) ? mem[a] : 8'h00;                  \
+            end                                                                                   \
+        end                                                                                       \
+        always_ff @(posedge clk or negedge sys_rst_n_0) begin                                     \
+            if (!sys_rst_n_0) begin                                                               \
+                rd_busy <= 1'b0;                                                                  \
+            end else if (!rd_busy) begin                                                          \
+                if (prefix``_AXI_0_arvalid) begin                                                 \
+                    rd_busy              <= 1'b1;                                                 \
+                    rd_addr              <= prefix``_AXI_0_araddr;                                \
+                    rd_len               <= prefix``_AXI_0_arlen;                                 \
+                    rd_size              <= prefix``_AXI_0_arsize;                                \
+                    rd_burst             <= prefix``_AXI_0_arburst;                               \
+                    prefix``_AXI_0_rid   <= prefix``_AXI_0_arid;                                  \
+                end                                                                               \
+            end else if (prefix``_AXI_0_rready) begin                                             \
+                rd_addr <= next_addr(rd_addr, rd_size, rd_burst);                                 \
+                rd_len  <= rd_len - 1;                                                            \
+                if (rd_len == '0) rd_busy <= 1'b0;                                                \
+            end                                                                                   \
+        end                                                                                       \
+        logic        wr_busy;                                                                     \
+        logic [33:0] wr_addr;                                                                     \
+        logic [2:0]  wr_size;                                                                     \
+        logic [1:0]  wr_burst;                                                                    \
+        assign prefix``_AXI_0_awready = ~wr_busy & ~prefix``_AXI_0_bvalid;                        \
+        assign prefix``_AXI_0_wready  = wr_busy;                                                  \
+        assign prefix``_AXI_0_bresp   = axi_pkg::RESP_OKAY;                                       \
+        /* always, not always_ff: mem is written by every channel */                              \
+        always @(posedge clk or negedge sys_rst_n_0) begin                                        \
+            if (!sys_rst_n_0) begin                                                               \
+                wr_busy                <= 1'b0;                                                   \
+                prefix``_AXI_0_bvalid  <= 1'b0;                                                   \
+            end else begin                                                                        \
+                if (prefix``_AXI_0_bvalid && prefix``_AXI_0_bready) prefix``_AXI_0_bvalid <= 1'b0; \
+                if (!wr_busy) begin                                                               \
+                    if (prefix``_AXI_0_awvalid && prefix``_AXI_0_awready) begin                   \
+                        wr_busy            <= 1'b1;                                               \
+                        wr_addr            <= prefix``_AXI_0_awaddr;                              \
+                        wr_size            <= prefix``_AXI_0_awsize;                              \
+                        wr_burst           <= prefix``_AXI_0_awburst;                             \
+                        prefix``_AXI_0_bid <= prefix``_AXI_0_awid;                                \
+                    end                                                                           \
+                end else if (prefix``_AXI_0_wvalid) begin                                         \
+                    for (int b = 0; b < 8; b++)                                                   \
+                        /* blocking: associative array element (independent read and write) */   \
+                        if (prefix``_AXI_0_wstrb[b]) mem[(wr_addr & ~34'h7) + b] = prefix``_AXI_0_wdata[8*b +: 8]; \
+                    wr_addr <= next_addr(wr_addr, wr_size, wr_burst);                             \
+                    if (prefix``_AXI_0_wlast) begin                                               \
+                        wr_busy               <= 1'b0;                                            \
+                        prefix``_AXI_0_bvalid <= 1'b1;                                            \
+                    end                                                                           \
+                end                                                                               \
+            end                                                                                   \
+        end                                                                                       \
     end
 
-    always_ff @(posedge clk or negedge sys_rst_n_0) begin
-        if (!sys_rst_n_0) begin
-            rd_busy <= 1'b0;
-        end else if (!rd_busy) begin
-            if (S00_AXI_0_arvalid) begin
-                rd_busy        <= 1'b1;
-                rd_addr        <= S00_AXI_0_araddr;
-                rd_len         <= S00_AXI_0_arlen;
-                rd_size        <= S00_AXI_0_arsize;
-                rd_burst       <= S00_AXI_0_arburst;
-                S00_AXI_0_rid  <= S00_AXI_0_arid;
-            end
-        end else if (S00_AXI_0_rready) begin
-            rd_addr <= next_addr(rd_addr, rd_size, rd_burst);
-            rd_len  <= rd_len - 1;
-            if (rd_len == '0) rd_busy <= 1'b0;
-        end
-    end
-
-    // -----------------
-    // write channel
-    // -----------------
-    logic        wr_busy;
-    logic [33:0] wr_addr;
-    logic [2:0]  wr_size;
-    logic [1:0]  wr_burst;
-
-    assign S00_AXI_0_awready = ~wr_busy & ~S00_AXI_0_bvalid;
-    assign S00_AXI_0_wready  = wr_busy;
-    assign S00_AXI_0_bresp   = axi_pkg::RESP_OKAY;
-
-    always_ff @(posedge clk or negedge sys_rst_n_0) begin
-        if (!sys_rst_n_0) begin
-            wr_busy          <= 1'b0;
-            S00_AXI_0_bvalid <= 1'b0;
-        end else begin
-            if (S00_AXI_0_bvalid && S00_AXI_0_bready) S00_AXI_0_bvalid <= 1'b0;
-            if (!wr_busy) begin
-                if (S00_AXI_0_awvalid && S00_AXI_0_awready) begin
-                    wr_busy       <= 1'b1;
-                    wr_addr       <= S00_AXI_0_awaddr;
-                    wr_size       <= S00_AXI_0_awsize;
-                    wr_burst      <= S00_AXI_0_awburst;
-                    S00_AXI_0_bid <= S00_AXI_0_awid;
-                end
-            end else if (S00_AXI_0_wvalid) begin
-                for (int b = 0; b < 8; b++)
-                    // blocking: associative array element (read and write channels are independent)
-                    if (S00_AXI_0_wstrb[b]) mem[(wr_addr & ~34'h7) + b] = S00_AXI_0_wdata[8*b +: 8];
-                wr_addr <= next_addr(wr_addr, wr_size, wr_burst);
-                if (S00_AXI_0_wlast) begin
-                    wr_busy          <= 1'b0;
-                    S00_AXI_0_bvalid <= 1'b1;
-                end
-            end
-        end
-    end
+    `HBM_SIM_CHANNEL(S00)
+    `HBM_SIM_CHANNEL(S01)
+    `HBM_SIM_CHANNEL(S02)
+    `HBM_SIM_CHANNEL(S03)
+    `undef HBM_SIM_CHANNEL
 
 endmodule

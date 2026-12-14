@@ -13,7 +13,7 @@ Supported cores are:
 - VeeR-EL2,  [original repo](https://github.com/chipsalliance/Cores-VeeR-EL2)
 - riscv-mini [original repo](https://github.com/ucb-bar/riscv-mini)
 - VexRiscv [original repo](https://github.com/SpinalHDL/VexRiscv.git)
-- VexiiRiscv [original repo](https://github.com/SpinalHDL/VexiiRiscv)
+- VexiiRiscv [original repo](https://github.com/SpinalHDL/VexiiRiscv), also as a coherent Linux capable cluster (`vex2_linux`, see [hw/cores/vex2/LINUX.md](hw/cores/vex2/LINUX.md))
 
 Each core is wrapped in a CORE_cd_wrapper, which wraps each core inside an isolated core clock domain, with clock domain converters on the core side and a standard interface with minimal variability across the cores:
 
@@ -52,7 +52,7 @@ Complexes shares access to the board HBM with the host, which loads the software
 Initialization code for the riscv cores, compiled into an rtl bootrom, and its compile scripts.
 `make -C bootrom_u55 CORE=<core> BUILD_DIR=<dir> all` builds `bootrom_<core>.elf/.bin/.img/.dump/.sv`
 (module `bootrom_<core>`) in `<dir>`: `snitch` (rv32g), `cva` (rv64gc), `veer` (rv32imc, stack in
-the DCCM), `mini` (rv32i, code at the reset pc 0x200), `vex` (rv32im, also used by VexiiRiscv). The top Makefile builds the bootrom of each
+the DCCM), `mini` (rv32i, code at the reset pc 0x200), `vex` (rv32im, also used by VexiiRiscv), `vex2_linux` (rv32ima, every hart jumps to the DRAM at 0x1001_0000). The top Makefile builds the bootrom of each
 run in its folder, nothing is generated in `bootrom_u55`.
 
 ## hw
@@ -91,7 +91,7 @@ Fetch the submodules first:
 
 Every output goes in `build/` (`BUILD_DIR=<dir>` to change it):
 
-    make snitch | cva | veer | mini | vex | vex2 # Vivado project in build/<core>/u55_<core>.xpr
+    make snitch | cva | veer | mini | vex | vex2 | vex2_linux # Vivado project in build/<core>/u55_<core>.xpr
     make bitgen [CORE=<core>] [JOBS=8]    # synthesis, implementation and bitstream of the last (or given) project
     make sim-snitch                       # Snitch boot test in xcelium (bootrom -> DRAM payload, mul/div, fpu lsu port)
     make sim-cva6                         # CVA6 boot test in xcelium (bootrom -> DRAM payload, fpu, I$/D$ refills)
@@ -99,6 +99,7 @@ Every output goes in `build/` (`BUILD_DIR=<dir>` to change it):
     make sim-mini                         # riscv-mini boot test in xcelium (bootrom -> DRAM payload, D$ write-back)
     make sim-vex                          # VexRiscv boot test in xcelium (bootrom -> DRAM payload, I$/D$, ecall, CLINT irqs)
     make sim-vex2                         # VexiiRiscv boot test in xcelium (bootrom -> DRAM payload, write-back D$ + cbo, ecall, CLINT irqs)
+    make sim-vex2_linux                   # VexiiRiscv Linux cluster test in xcelium (2 coherent harts, 4 HBM channels, atomics, MMU, CLINT/PLIC)
     make clean                            # remove build/
 
 The clocks of the three domains (in MHz, default 50) are set when the project is created:
@@ -167,6 +168,8 @@ ISA as configured in this repository:
   write-through D$, 64 bit cache memory interface, no MMU), machine mode only, see [hw/README.md](hw/README.md)
 - VexiiRiscv: RV32IM + Zicntr, Zicbom (dual issue, 4 KiB I$, 8 KiB write-back D$, BTB + GShare + RAS,
   no MMU), machine mode only, see [hw/cores/vex2/DSE.md](hw/cores/vex2/DSE.md) for the pipeline options, see [hw/README.md](hw/README.md)
+- VexiiRiscv Linux cluster (`vex2_linux`): N coherent RV32IMA harts with M/S/U modes and Sv32 MMU,
+  coherent L2, 3.75 GiB DRAM on four HBM channels, see [hw/cores/vex2/LINUX.md](hw/cores/vex2/LINUX.md)
 - A (Snitch, CVA6): the cores issue the atomics as AXI atomic operations (`aw_atop`), but the HBM
   channel ports of the block design have no `aw_atop`: an atomic to the DRAM reaches it as a plain
   write (an `axi_riscv_atomics` adapter before the HBM channel would be needed)
@@ -181,3 +184,4 @@ sources generated for it, rebuilt when their inputs change:
 - `riscv_mini/`: riscv-mini `Tile.sv`, from its Chisel sources with sbt (riscv-mini runs)
 - `vexriscv/`: `VexRiscvU55.v`, from the VexRiscv SpinalHDL sources with sbt (VexRiscv runs)
 - `vexiiriscv/`: `VexiiRiscvU55.v`, from the VexiiRiscv SpinalHDL sources with sbt (VexiiRiscv runs)
+- `vexiiriscv_linux/`: `VexiiRiscvU55Linux.v`, the coherent cluster from the VexiiRiscv SpinalHDL sources with sbt (vex2_linux runs)

@@ -2,7 +2,7 @@ CROSSCOMPILE ?= riscv64-unknown-elf-
 CC 			= ${CROSSCOMPILE}gcc
 PYTHON		=python3
 
-# target core: snitch (default), cva, veer, mini, vex
+# target core: snitch (default), cva, veer, mini, vex, vex2_linux
 CORE		?= snitch
 # outputs (objects, bootrom_<core>.elf/.bin/.img/.dump/.sv), the top Makefile uses build/bootrom
 BUILD_DIR	?= $(abspath ../build/bootrom)
@@ -21,6 +21,9 @@ else ifeq ($(CORE),mini)
 else ifeq ($(CORE),vex)
 # VexRiscv: rv32im, no fpu, no atomics, no compressed
  CFLAGS	 = -Os -ggdb -march=rv32im_zicsr -mabi=ilp32 -Wall -DVEX
+else ifeq ($(CORE),vex2_linux)
+# VexiiRiscv Linux cluster (vex2_linux): rv32ima, every hart jumps to the payload (startup.S)
+ CFLAGS	 = -Os -ggdb -march=rv32ima_zicsr -mabi=ilp32 -Wall -DVEX -DLINUX
 else ifeq ($(CORE),cva)
 # cva6 (ariane)
  CFLAGS 	= -Os -ggdb -march=rv64gc -mabi=lp64d -Wall
@@ -28,7 +31,7 @@ else ifeq ($(CORE),snitch)
 # snitch
  CFLAGS	 = -Os -ggdb -march=rv32g -mabi=ilp32d -Wall
 else
- $(error unknown CORE=$(CORE), expected snitch, cva, veer, mini or vex)
+ $(error unknown CORE=$(CORE), expected snitch, cva, veer, mini, vex or vex2_linux)
 endif
 
 CCASFLAGS 	= -mcmodel=medany -mexplicit-relocs

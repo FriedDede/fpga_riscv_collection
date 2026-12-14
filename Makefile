@@ -2,10 +2,10 @@
 # Solderpad Hardware License, Version 0.51, see LICENSE for details.
 #
 # Alveo u55c projects
-#   make snitch | cva | veer | mini | vex | vex2   create the Vivado project in build/<core> [FREQ_CORE= FREQ_CLUSTER= FREQ_PERIPH=<MHz>, default 50]
+#   make snitch | cva | veer | mini | vex | vex2 | vex2_linux   create the Vivado project in build/<core> [FREQ_CORE= FREQ_CLUSTER= FREQ_PERIPH=<MHz>, default 50]
 #   make bitgen [CORE=<core>]  synthesis + implementation + bitstream (default: last created project)
 #               [SYNTH_STRATEGY=<name>] [IMPL_STRATEGY=<name>]  Vivado strategies (default: Vivado defaults)
-#   make sim-snitch | sim-cva6 | sim-veer | sim-mini | sim-vex | sim-vex2   xcelium simulation of a top (sim/<core>)
+#   make sim-snitch | sim-cva6 | sim-veer | sim-mini | sim-vex | sim-vex2 | sim-vex2_linux   xcelium simulation of a top (sim/<core>)
 #
 # Every run folder (build/<core>, build/sim-<core>) holds its generated sources:
 #   bootrom/       bootrom_<core>.elf/.bin/.img/.dump/.sv (bootrom_u55)
@@ -13,6 +13,7 @@
 #   riscv_mini/    riscv-mini Tile.sv generated from chisel (sbt), mini runs
 #   vexriscv/      VexRiscvU55.v generated from SpinalHDL (sbt), vex runs
 #   vexiiriscv/    VexiiRiscvU55.v generated from SpinalHDL (sbt), vex2 runs
+#   vexiiriscv_linux/ VexiiRiscvU55Linux.v generated from SpinalHDL (sbt), vex2_linux runs
 # The Vivado IP cache (IP_CACHE, default build/ip_cache) is shared by all the projects, also the
 # ones in another BUILD_DIR: the IPs whose configuration does not change (qdma, hbm, ...) are
 # synthesized once. Delete it to force their regeneration
@@ -51,6 +52,12 @@ VEX2_SRCS     = $(VEX2_GEN) $(shell find $(VEX2_ROOT)/src/main/scala -name '*.sc
 # (hw/cores/vex2/DSE.md). VEX2_ARGS= builds the single issue configuration of the .scala.
 # The core is regenerated when they change (vexiiriscv/args of the run)
 VEX2_ARGS    ?= --decoders 2 --lanes 2 --with-late-alu --regfile-async --allow-bypass-from 0 --dispatcher-at 2 --relaxed-branch
+# VexiiRiscv Linux cluster: coherent RV32IMA harts with MMU, L2, CLINT and PLIC (TileLink), AXI4 to the
+# HBM, see hw/cores/vex2/GenVexiiRiscvU55Linux.scala. Options: --cpu-count, --l2-bytes, --l2-ways and the
+# VexiiRiscv ones (ParamSimple) over the .scala configuration. Regenerated when they change
+VEX2_LINUX_GEN   = $(CURDIR)/hw/cores/vex2/GenVexiiRiscvU55Linux.scala
+VEX2_LINUX_SRCS  = $(VEX2_LINUX_GEN) $(shell find $(VEX2_ROOT)/src/main/scala -name '*.scala' 2>/dev/null)
+VEX2_LINUX_ARGS ?= --cpu-count 2 --l2-bytes 65536 --l2-ways 4
 BOOTROM_SRCS  = $(wildcard bootrom_u55/*.S bootrom_u55/*.lds bootrom_u55/src/*.c bootrom_u55/src/*.h) bootrom_u55/Makefile bootrom_u55/gen_rom.py
 
 # per core: bootrom (bootrom_u55 CORE=) and generated sources of the run
@@ -61,18 +68,20 @@ BOOTROM_mini   = mini
 BOOTROM_vex    = vex
 # VexiiRiscv: same rv32im bootrom as VexRiscv
 BOOTROM_vex2   = vex
+BOOTROM_vex2_linux = vex2_linux
 GEN_veer       = veer_snapshot/common_defines.vh
 GEN_mini       = riscv_mini/Tile.sv
 GEN_vex        = vexriscv/VexRiscvU55.v
 GEN_vex2       = vexiiriscv/VexiiRiscvU55.v
+GEN_vex2_linux = vexiiriscv_linux/VexiiRiscvU55Linux.v
 
-.PHONY: all snitch cva veer mini vex vex2 bitgen sim-snitch sim-cva6 sim-veer sim-mini sim-vex sim-vex2 clean FORCE
+.PHONY: all snitch cva veer mini vex vex2 vex2_linux bitgen sim-snitch sim-cva6 sim-veer sim-mini sim-vex sim-vex2 sim-vex2_linux clean FORCE
 # the generated sources are built by pattern rules: never delete them as intermediate files
 .SECONDARY:
 FORCE:
 
 all:
-	@echo "usage: make snitch | cva | veer | mini | vex | vex2 | bitgen [CORE=snitch|cva6|veer|mini|vex|vex2] | sim-snitch | sim-cva6 | sim-veer | sim-mini | sim-vex | sim-vex2 | clean"
+	@echo "usage: make snitch | cva | veer | mini | vex | vex2 | vex2_linux | bitgen [CORE=snitch|cva6|veer|mini|vex|vex2|vex2_linux] | sim-snitch | sim-cva6 | sim-veer | sim-mini | sim-vex | sim-vex2 | sim-vex2_linux | clean"
 
 # -----------------
 # Vivado projects
@@ -83,18 +92,20 @@ veer:   project-veer
 mini:   project-mini
 vex:    project-vex
 vex2:   project-vex2
+vex2_linux: project-vex2_linux
 
 .SECONDEXPANSION:
 project-%: $$(BUILD_DIR)/$$*/bootrom/bootrom_$$(BOOTROM_$$*).sv $$(addprefix $$(BUILD_DIR)/$$*/,$$(GEN_$$*))
 	$(PYTHON) -I tcl_scripts/filelists/gen_filelist.py $* --bootrom $< \
 		--veer-snapshot $(BUILD_DIR)/$*/veer_snapshot --mini-rtl $(BUILD_DIR)/$*/riscv_mini/Tile.sv \
-		--vex-rtl $(BUILD_DIR)/$*/vexriscv/VexRiscvU55.v --vex2-rtl $(BUILD_DIR)/$*/vexiiriscv/VexiiRiscvU55.v > $(BUILD_DIR)/$*/$*.f
+		--vex-rtl $(BUILD_DIR)/$*/vexriscv/VexRiscvU55.v --vex2-rtl $(BUILD_DIR)/$*/vexiiriscv/VexiiRiscvU55.v \
+		--vex2-linux-rtl $(BUILD_DIR)/$*/vexiiriscv_linux/VexiiRiscvU55Linux.v > $(BUILD_DIR)/$*/$*.f
 	cd $(BUILD_DIR)/$* && $(VIVADO_BATCH) -log create_project.log \
 		-source $(CURDIR)/tcl_scripts/create_project.tcl -tclargs $* $(BUILD_DIR)/$* $(BUILD_DIR)/$*/$*.f $(FREQ_CORE) $(FREQ_CLUSTER) $(FREQ_PERIPH) $(IP_CACHE)
 	echo $* > $(BUILD_DIR)/.core
 
 bitgen:
-	@test -n "$(CORE)" || (echo "no project: run make snitch | cva | veer | mini | vex | vex2 first" && exit 1)
+	@test -n "$(CORE)" || (echo "no project: run make snitch | cva | veer | mini | vex | vex2 | vex2_linux first" && exit 1)
 	@test -f $(BUILD_DIR)/$(CORE)/u55_$(CORE).xpr || (echo "missing $(BUILD_DIR)/$(CORE)/u55_$(CORE).xpr, run make first" && exit 1)
 	cd $(BUILD_DIR)/$(CORE) && $(VIVADO_BATCH) -log run_impl.log \
 		-source $(CURDIR)/tcl_scripts/run_impl.tcl -tclargs $(BUILD_DIR)/$(CORE)/u55_$(CORE).xpr $(JOBS) "$(SYNTH_STRATEGY)" "$(IMPL_STRATEGY)"
@@ -107,7 +118,7 @@ define BOOTROM_RULE
 $$(BUILD_DIR)/%/bootrom/bootrom_$(1).sv: $$(BOOTROM_SRCS)
 	$$(MAKE) -C bootrom_u55 CORE=$(1) BUILD_DIR=$$(dir $$@) all
 endef
-$(foreach c,snitch cva veer mini vex,$(eval $(call BOOTROM_RULE,$(c))))
+$(foreach c,snitch cva veer mini vex vex2_linux,$(eval $(call BOOTROM_RULE,$(c))))
 
 # VeeR-EL2 snapshot (VEER_CONFIG is in this Makefile)
 $(BUILD_DIR)/%/veer_snapshot/common_defines.vh: Makefile
@@ -144,6 +155,16 @@ $(BUILD_DIR)/%/vexiiriscv/VexiiRiscvU55.v: $(VEX2_SRCS) $(BUILD_DIR)/%/vexiirisc
 		'set Compile / unmanagedSources / excludeFilter := HiddenFileFilter || "TestbenchServer.scala"' \
 		"runMain vexiiriscv.u55.GenVexiiRiscvU55 $(dir $@) $(VEX2_ARGS)" > $(dir $@)/sbt.log 2>&1 || (tail -20 $(dir $@)/sbt.log; exit 1)
 
+# VexiiRiscv Linux cluster: same flow, VEX2_LINUX_GEN and VEX2_LINUX_ARGS
+$(BUILD_DIR)/%/vexiiriscv_linux/args: FORCE
+	@mkdir -p $(dir $@)
+	@echo '$(VEX2_LINUX_ARGS)' | cmp -s - $@ || echo '$(VEX2_LINUX_ARGS)' > $@
+$(BUILD_DIR)/%/vexiiriscv_linux/VexiiRiscvU55Linux.v: $(VEX2_LINUX_SRCS) $(BUILD_DIR)/%/vexiiriscv_linux/args
+	mkdir -p $(dir $@) $(dir $(VEX2_SBT_LOCK))
+	cd $(VEX2_ROOT) && flock $(VEX2_SBT_LOCK) sbt -batch 'set Compile / unmanagedSources += file("$(VEX2_LINUX_GEN)")' \
+		'set Compile / unmanagedSources / excludeFilter := HiddenFileFilter || "TestbenchServer.scala"' \
+		"runMain vexiiriscv.u55.GenVexiiRiscvU55Linux $(dir $@) $(VEX2_LINUX_ARGS)" > $(dir $@)/sbt.log 2>&1 || (tail -20 $(dir $@)/sbt.log; exit 1)
+
 # -----------------
 # Simulations
 # -----------------
@@ -164,6 +185,9 @@ sim-vex: $(BUILD_DIR)/sim-vex/bootrom/bootrom_vex.sv $(BUILD_DIR)/sim-vex/vexris
 
 sim-vex2: $(BUILD_DIR)/sim-vex2/bootrom/bootrom_vex.sv $(BUILD_DIR)/sim-vex2/vexiiriscv/VexiiRiscvU55.v
 	$(MAKE) -C sim/vex2 BUILD_DIR=$(BUILD_DIR)/sim-vex2 BOOTROM=$< VEX2_RTL=$(BUILD_DIR)/sim-vex2/vexiiriscv/VexiiRiscvU55.v
+
+sim-vex2_linux: $(BUILD_DIR)/sim-vex2_linux/bootrom/bootrom_vex2_linux.sv $(BUILD_DIR)/sim-vex2_linux/vexiiriscv_linux/VexiiRiscvU55Linux.v
+	$(MAKE) -C sim/vex2_linux BUILD_DIR=$(BUILD_DIR)/sim-vex2_linux BOOTROM=$< VEX2_LINUX_RTL=$(BUILD_DIR)/sim-vex2_linux/vexiiriscv_linux/VexiiRiscvU55Linux.v
 
 clean:
 	rm -rf $(BUILD_DIR)

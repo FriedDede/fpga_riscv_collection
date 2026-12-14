@@ -22,6 +22,7 @@ so a new file in these folders is picked up as soon as it is instantiated.
 | `tops/u55_mini_top.sv`       | riscv-mini top (`mini_u55_xilinx_bd`) |
 | `tops/u55_vex_top.sv`        | VexRiscv top (`vex_u55_xilinx_bd`) |
 | `tops/u55_vex2_top.sv`       | VexiiRiscv top (`vex2_u55_xilinx_bd`) |
+| `tops/u55_vex2_linux_top.sv` | VexiiRiscv Linux cluster top (`vex2_linux_u55_xilinx_bd`), see [cores/vex2/LINUX.md](cores/vex2/LINUX.md) |
 | `tops/*_sim.sv`              | older simulation tops, not used by the build flow (testbenches are in `sim/`) |
 | `cd_wrappers/<core>_cd_wrapper.sv` | each core in its own clock domain (see below) |
 | `cd_wrappers/cluster_clk_gen.sv`   | clock generator of a cluster: crossbar clock + one clock per core |
@@ -39,6 +40,7 @@ so a new file in these folders is picked up as soon as it is instantiated.
 | `vex/GenVexRiscvU55.scala` | the VexRiscv configuration of the u55c tops, compiled with the VexRiscv sources (not copied in the submodule) |
 | `vex2/VexiiRiscv/` | VexiiRiscv (SpinalHDL), git submodule of [SpinalHDL/VexiiRiscv](https://github.com/SpinalHDL/VexiiRiscv). `VexiiRiscvU55.v` is generated in the run folder (`build/<run>/vexiiriscv`) by the Makefile (sbt); it needs its `ext/SpinalHDL` and `ext/rvls` submodules (`git submodule update --init ext/SpinalHDL ext/rvls` inside it) |
 | `vex2/GenVexiiRiscvU55.scala` | the VexiiRiscv configuration of the u55c tops, compiled with the VexiiRiscv sources (not copied in the submodule) |
+| `vex2/GenVexiiRiscvU55Linux.scala` | the coherent VexiiRiscv cluster of the vex2_linux top (harts, L2, CLINT, PLIC); `VexiiRiscvU55Linux.v` is generated in `build/<run>/vexiiriscv_linux`, see [cores/vex2/LINUX.md](cores/vex2/LINUX.md) |
 | `veer/Cores-VeeR-EL2/` | VeeR-EL2, git submodule of [chipsalliance/Cores-VeeR-EL2](https://github.com/chipsalliance/Cores-VeeR-EL2). Its configuration (snapshot) is generated in the run folder (`build/<run>/veer_snapshot`) from `VEER_CONFIG` in the Makefile |
 | `veer/veer_fpga_mem.sv`, `veer_fpga_sram.sv` | VeeR DCCM / I$ (/ ICCM) memories as BRAM |
 
@@ -96,6 +98,9 @@ The tops connect the clusters to the `hbm_interface` block design with the macro
    `tcl_scripts/create_project.tcl` and a `make <core>` target in the Makefile
 
 # Memory maps
+
+The VexiiRiscv Linux cluster (vex2_linux) has its own map, DRAM 0x1000_0000 - 0xFFFF_FFFF: see
+[cores/vex2/LINUX.md](cores/vex2/LINUX.md).
 
 ## Snitch, CVA6, riscv-mini, VexRiscv and VexiiRiscv
 | Range                     | Target |
