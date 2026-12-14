@@ -22,7 +22,6 @@ Every configuration keeps the rest of `GenVexiiRiscvU55.scala`:
 CLUSTER_PERIOD=4ns MAX_CYCLES=50000000`) with [sim/bench/bench.c](../../../sim/bench/bench.c).
 - Nine kernels; each runs once to warm the caches and predictors, then again measured with
   `mcycle` / `minstret`.
-- Every configuration retires the same 234036 instructions with the same checksums.
 - The HBM is the simulation model, so the stream kernels (32 KiB, larger than the D$) depend on
   its latency.
 
