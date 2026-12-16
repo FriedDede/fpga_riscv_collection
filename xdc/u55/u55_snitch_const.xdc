@@ -97,20 +97,20 @@ set_property    PACKAGE_PIN     AN11            [get_ports      {pcie_x16_txp[2]
 set_property    PACKAGE_PIN     AM9             [get_ports      {pcie_x16_txp[1]}] ; 
 set_property    PACKAGE_PIN     AL11            [get_ports      {pcie_x16_txp[0]}] ;
 
+#set_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE AlternateCLBRouting [get_runs impl_1]
+#set_property STEPS.PHYS_OPT_DESIGN.ARGS.DIRECTIVE AlternateReplication [get_runs impl_1]
 
-
-set_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE AlternateCLBRouting [get_runs impl_1]
-set_property STEPS.PHYS_OPT_DESIGN.ARGS.DIRECTIVE AlternateReplication [get_runs impl_1]
-
-BITSTREAM.CONFIG.CONFIGFALLBACK
-BITSTREAM.GENERAL.COMPRESS
-CONFIG_MODE
-BITSTREAM.CONFIG.SPI_BUSWIDTH
-BITSTREAM.CONFIG.CONFIGRATE
-BITSTREAM.CONFIG.EXTMASTERCCLK_EN
-BITSTREAM.CONFIG.SPI_FALL_EDGE
-BITSTREAM.CONFIG.UNUSEDPIN
-BITSTREAM.CONFIG.SPI_32BIT_ADDR
+set_property CONFIG_VOLTAGE 1.8 [current_design]
+set_property BITSTREAM.CONFIG.CONFIGFALLBACK Enable [current_design]
+set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
+set_property CONFIG_MODE SPIx4 [current_design]
+set_property BITSTREAM.CONFIG.SPI_BUSWIDTH 4 [current_design]
+set_property BITSTREAM.CONFIG.CONFIGRATE 63.8 [current_design]
+set_property BITSTREAM.CONFIG.EXTMASTERCCLK_EN disable [current_design]
+set_property BITSTREAM.CONFIG.SPI_FALL_EDGE YES [current_design]
+set_property BITSTREAM.CONFIG.UNUSEDPIN Pullup [current_design]
+set_property BITSTREAM.CONFIG.SPI_32BIT_ADDR Yes [current_design]
+set_operating_conditions -design_power_budget 100
 
 # Fix the CATTRIP issue for custom flow
 # Read AR72926 for details.

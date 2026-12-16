@@ -24,7 +24,7 @@ proc export_bitstream {impl_dir out_dir name} {
     } else {
         puts "INFO: no debug probes file ($ltx)"
     }
-    write_cfgmem -force -format mcs -size 128 -interface spix1 \
+    write_cfgmem -force -format mcs -size 128 -interface spix4 \
         -loadbit "up 0x01002000 $out_dir/$name.bit" -file $out_dir/$name.mcs
     puts "INFO: bitstream, debug probes and flash image in $out_dir"
 }
