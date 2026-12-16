@@ -234,6 +234,10 @@ proc create_root_design { parentCell } {
 
 
   # Create interface ports
+  # S*_AXI_0 masters (cluster mem ports) issue bursts with several AXI IDs
+  # outstanding: declare them as multi-thread burst masters (max 16 threads,
+  # 256 beats) so the SmartConnect transaction regulator does not treat them
+  # as single-thread single-beat (MAX_BURST_LENGTH/NUM_*_THREADS were {1}).
   set S00_AXI_0 [ create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S00_AXI_0 ]
   set_property -dict [ list \
    CONFIG.ADDR_WIDTH {34} \
@@ -252,11 +256,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -284,11 +288,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -316,11 +320,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -348,11 +352,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -380,11 +384,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -412,11 +416,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -444,11 +448,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -476,11 +480,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -508,11 +512,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -540,11 +544,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -572,11 +576,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -604,11 +608,11 @@ proc create_root_design { parentCell } {
    CONFIG.HAS_RRESP {1} \
    CONFIG.HAS_WSTRB {1} \
    CONFIG.ID_WIDTH {12} \
-   CONFIG.MAX_BURST_LENGTH {1} \
+   CONFIG.MAX_BURST_LENGTH {256} \
    CONFIG.NUM_READ_OUTSTANDING {16} \
-   CONFIG.NUM_READ_THREADS {1} \
+   CONFIG.NUM_READ_THREADS {16} \
    CONFIG.NUM_WRITE_OUTSTANDING {16} \
-   CONFIG.NUM_WRITE_THREADS {1} \
+   CONFIG.NUM_WRITE_THREADS {16} \
    CONFIG.PROTOCOL {AXI4} \
    CONFIG.READ_WRITE_MODE {READ_WRITE} \
    CONFIG.RUSER_BITS_PER_BYTE {0} \
@@ -1036,6 +1040,14 @@ connect_bd_intf_net -intf_net [get_bd_intf_nets smartconnect_0_M00_AXI] [get_bd_
   assign_bd_address -offset 0xC0000000 -range 0x00002000 -target_address_space [get_bd_addr_spaces qdma_0/M_AXI_LITE] [get_bd_addr_segs axi_bram_ctrl_0/S_AXI/Mem0] -force
   assign_bd_address -offset 0x00000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM00] -force
   assign_bd_address -offset 0x20000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM01] -force
+  # S00 also sees HBM [1 GiB, 4 GiB) (the same segments as S01..S03): one channel for a whole 32 bit
+  # address space (HBM_ASSIGN_CHANNEL_4G, u55_vex2_linux_top). The other tops only drive S00 addresses < 1 GiB
+  assign_bd_address -offset 0x40000000 -range 0x20000000 -with_name SEG_hbm_0_HBM_MEM02_S00 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM02] -force
+  assign_bd_address -offset 0x60000000 -range 0x20000000 -with_name SEG_hbm_0_HBM_MEM03_S00 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM03] -force
+  assign_bd_address -offset 0x80000000 -range 0x20000000 -with_name SEG_hbm_0_HBM_MEM04_S00 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM04] -force
+  assign_bd_address -offset 0xA0000000 -range 0x20000000 -with_name SEG_hbm_0_HBM_MEM05_S00 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM05] -force
+  assign_bd_address -offset 0xC0000000 -range 0x20000000 -with_name SEG_hbm_0_HBM_MEM06_S00 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM06] -force
+  assign_bd_address -offset 0xE0000000 -range 0x20000000 -with_name SEG_hbm_0_HBM_MEM07_S00 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM07] -force
   assign_bd_address -offset 0x40000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S01_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM02] -force
   assign_bd_address -offset 0x60000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S01_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM03] -force
   assign_bd_address -offset 0x80000000 -range 0x20000000 -with_name SEG_hbm_0_HBM_MEM04_1 -target_address_space [get_bd_addr_spaces S02_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM04] -force
@@ -1062,17 +1074,11 @@ connect_bd_intf_net -intf_net [get_bd_intf_nets smartconnect_0_M00_AXI] [get_bd_
   # Exclude Address Segments
   exclude_bd_addr_seg -offset 0x00000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_16_8HI/HBM_MEM00]
   exclude_bd_addr_seg -offset 0x20000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_16_8HI/HBM_MEM01]
-  exclude_bd_addr_seg -offset 0x40000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM02]
   exclude_bd_addr_seg -offset 0x40000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_16_8HI/HBM_MEM02]
-  exclude_bd_addr_seg -offset 0x60000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM03]
   exclude_bd_addr_seg -offset 0x60000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_16_8HI/HBM_MEM03]
-  exclude_bd_addr_seg -offset 0x80000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM04]
   exclude_bd_addr_seg -offset 0x80000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_16_8HI/HBM_MEM04]
-  exclude_bd_addr_seg -offset 0xA0000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM05]
   exclude_bd_addr_seg -offset 0xA0000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_16_8HI/HBM_MEM05]
-  exclude_bd_addr_seg -offset 0xC0000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM06]
   exclude_bd_addr_seg -offset 0xC0000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_16_8HI/HBM_MEM06]
-  exclude_bd_addr_seg -offset 0xE0000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM07]
   exclude_bd_addr_seg -offset 0xE0000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_16_8HI/HBM_MEM07]
   exclude_bd_addr_seg -offset 0x000100000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_15_8HI/HBM_MEM08]
   exclude_bd_addr_seg -offset 0x000100000000 -range 0x20000000 -target_address_space [get_bd_addr_spaces S00_AXI_0] [get_bd_addr_segs hbm_0/SAXI_16_8HI/HBM_MEM08]

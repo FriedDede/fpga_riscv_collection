@@ -37,7 +37,8 @@
 #define UART_CLK 50000000
 #endif
 
-// region bases, e.g. -DSHARED_BASE=0x3FFF0000u: across the S00/S01 HBM windows (0x4000_0000)
+// region bases, e.g. -DSHARED_BASE=0x3FFF0000u: across 0x4000_0000 (two HBM channels in
+// the four channel top, where R bursts of S00 and S01 were interleaved)
 #ifndef SHARED_BASE
 #define SHARED_BASE 0x11000000u
 #endif

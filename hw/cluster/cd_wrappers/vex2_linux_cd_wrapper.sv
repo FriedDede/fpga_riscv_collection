@@ -18,6 +18,17 @@
 //              carry physical addresses and 8 bit ids. They are crossed to the cluster domain with
 //              axi_cdc. The peripheral interrupts (PLIC sources 1..8) can come from any domain and are
 //              synchronized here. The CLINT time (time csr, timebase) counts clk_core_i cycles.
+//              WithJtag = 1 (complex generated with --with-jtag): the RISC-V debug module of the complex is
+//              reached through the FPGA JTAG port, with a BSCANE2 on the USER<JtagUser> instruction
+//              (OpenOCD, sw/vex2_linux/openocd). JtagUser 4 by default: the Vivado debug hub (ILAs)
+//              takes USER1. In simulation (no TARGET_XILINX) the JTAG port is idle.
+//              Stall watchdog (complex generated with --with-probes): a hart that neither commits,
+//              nor traps, nor sleeps in wfi for WdCycles cycles raises its wd_stall bit. WithIla = 1 adds an ILA
+//              (ila_vex2_linux, created by tcl_scripts/create_project.tcl) on the core side of both AXI
+//              ports and on the status of harts 0 and 1 (the stall bits of all the harts), triggered by
+//              the watchdog; it stores only the cycles with
+//              bus or trap activity (ila_store, capture control), with a cycle counter to rebuild the
+//              timing. Arm it with tcl_scripts/ila_vex2_linux.tcl.
 // Author: Andrea Motta
 `include "axi_assign.svh"
 
@@ -27,12 +38,20 @@ module vex2_linux_cd_wrapper #(
     parameter int unsigned AxiUserWidth = 1,
     parameter int unsigned AxiIdWidth   = 8,    // VexiiRiscvU55Linux: 8 (U55LinuxMap.axiIdWidth)
     parameter int unsigned NumIrq       = 8,    // VexiiRiscvU55Linux: 8 (U55LinuxMap.interruptCount)
+    parameter int unsigned NumHarts     = 2,    // VexiiRiscvU55Linux: --cpu-count of the generator
     parameter int unsigned CdcLogDepth  = 2,
     // Clocking contract, as vex2_cd_wrapper. SAME_CLOCK = 0: the complex runs on clk_core_i, asynchronous
     // to clk_cluster_i, the AXI ports are crossed with axi_cdc. SAME_CLOCK = 1: the complex runs on
     // clk_cluster_i (clk_core_i is ignored), direct connections and reset released synchronously to
     // clk_cluster_i. Use only when the cluster clock is the intended core clock (same frequency and source).
-    parameter bit          SAME_CLOCK   = 1'b0
+    parameter bit          SAME_CLOCK   = 1'b0,
+    // debug module of the complex: the complex must be generated with --with-jtag (debug_* ports).
+    // WithJtag = 0 leaves them idle (no BSCANE2)
+    parameter bit          WithJtag     = 1'b1,
+    parameter int unsigned JtagUser     = 4,    // BSCANE2 JTAG_CHAIN, USER1..USER4
+    // stall watchdog and ILA (VexiiRiscvU55Linux probe_* ports, generator option --with-probes)
+    parameter bit          WithIla      = 1'b1,
+    parameter int unsigned WdCycles     = 16384 // cycles without commit, trap or wfi (82 us at 200 MHz)
 )(
     // core domain
     input  logic              clk_core_i,
@@ -98,11 +117,82 @@ module vex2_linux_cd_wrapper #(
         assign axi_core[k].ar_user   = '0;
     end
 
+// -----------------
+// JTAG (debug module)
+// -----------------
+    logic jtag_tck, jtag_tdi, jtag_sel, jtag_capture, jtag_shift, jtag_update, jtag_reset, jtag_tdo;
+`ifdef TARGET_XILINX
+    if (WithJtag) begin : gen_bscan
+        BSCANE2 #(
+            .JTAG_CHAIN ( JtagUser )
+        ) i_bscan (
+            .CAPTURE ( jtag_capture ),
+            .DRCK    (              ),
+            .RESET   ( jtag_reset   ),
+            .RUNTEST (              ),
+            .SEL     ( jtag_sel     ),
+            .SHIFT   ( jtag_shift   ),
+            .TCK     ( jtag_tck     ),
+            .TDI     ( jtag_tdi     ),
+            .TMS     (              ),
+            .UPDATE  ( jtag_update  ),
+            .TDO     ( jtag_tdo     )
+        );
+    end else begin : gen_no_bscan
+        assign {jtag_tck, jtag_tdi, jtag_sel, jtag_capture, jtag_shift, jtag_update} = '0;
+        assign jtag_reset = 1'b1;
+    end
+`else
+    assign {jtag_tck, jtag_tdi, jtag_sel, jtag_capture, jtag_shift, jtag_update} = '0;
+    assign jtag_reset = 1'b1;
+`endif
+
+// -----------------
+// Hart status (probes) and stall watchdog
+// -----------------
+    logic [NumHarts-1:0]       hart_commit, hart_wfi, hart_trap, hart_trap_int, hart_frozen, hart_busy;
+    logic [NumHarts-1:0][31:0] hart_pc;
+    logic [NumHarts-1:0][3:0]  hart_cause, hart_reason;
+
+    logic [NumHarts-1:0][$clog2(WdCycles+1)-1:0] wd_cnt;
+    logic [NumHarts-1:0]       wd_stall;
+    for (genvar h = 0; h < NumHarts; ++h) begin : gen_wd
+        always_ff @(posedge clk_core or negedge rst_core_n) begin
+            if (!rst_core_n) begin
+                wd_cnt[h] <= '0;
+            end else if (hart_commit[h] || hart_trap[h] || hart_wfi[h]) begin
+                wd_cnt[h] <= '0;
+            end else if (wd_cnt[h] != WdCycles) begin
+                wd_cnt[h] <= wd_cnt[h] + 1;
+            end
+        end
+        assign wd_stall[h] = (wd_cnt[h] == WdCycles);
+    end
+
     // VexiiRiscvU55Linux reset is active high. *_awallStrb (all the write strobes set) is not used
     VexiiRiscvU55Linux i_vex (
         .clk                 ( clk_core               ),
         .reset               ( ~rst_core_n            ),
         .interrupts          ( irq                    ),
+        // debug module JTAG instruction port (WithJtag)
+        .debug_tck                             ( jtag_tck     ),
+        .debug_instruction_instruction_tdi     ( jtag_tdi     ),
+        .debug_instruction_instruction_enable  ( jtag_sel     ),
+        .debug_instruction_instruction_capture ( jtag_capture ),
+        .debug_instruction_instruction_shift   ( jtag_shift   ),
+        .debug_instruction_instruction_update  ( jtag_update  ),
+        .debug_instruction_instruction_reset   ( jtag_reset   ),
+        .debug_instruction_instruction_tdo     ( jtag_tdo     ),
+        // hart status, hart h in the bits [h*w +: w] of each probe
+        .probe_commit         ( hart_commit   ),
+        .probe_pc             ( hart_pc       ),
+        .probe_wfi            ( hart_wfi      ),
+        .probe_trap           ( hart_trap     ),
+        .probe_trap_interrupt ( hart_trap_int ),
+        .probe_trap_cause     ( hart_cause    ),
+        .probe_frozen         ( hart_frozen   ),
+        .probe_trap_busy      ( hart_busy     ),
+        .probe_trap_reason    ( hart_reason   ),
         // mem
         .mem_axi_awvalid     ( axi_core[0].aw_valid   ),
         .mem_axi_awready     ( axi_core[0].aw_ready   ),
@@ -166,6 +256,80 @@ module vex2_linux_cd_wrapper #(
         .iobus_axi_rresp     ( axi_core[1].r_resp     ),
         .iobus_axi_rlast     ( axi_core[1].r_last     )
     );
+
+// -----------------
+// ILA (core side of the AXI ports, hart status, watchdog)
+// -----------------
+`ifdef TARGET_XILINX
+    if (WithIla) begin : gen_ila
+        logic [31:0] ila_cycle;
+        always_ff @(posedge clk_core or negedge rst_core_n) begin
+            if (!rst_core_n) ila_cycle <= '0;
+            else             ila_cycle <= ila_cycle + 1;
+        end
+        // cycles worth storing: any AXI handshake attempt, a trap, a stalled hart. Named probe signals:
+        // their names are the probe names of the .ltx (tcl_scripts/ila_vex2_linux.tcl)
+        logic        ila_trig, ila_store;
+        logic [NumHarts-1:0] ila_wd;   // probe2 width: NUM_HARTS in tcl_scripts/create_project.tcl
+        logic [45:0] ila_hart0, ila_hart1;
+        logic [49:0] ila_mem_ar, ila_mem_aw, ila_io_ar, ila_io_aw;
+        logic [2:0]  ila_mem_w;
+        logic [12:0] ila_mem_r;
+        logic [11:0] ila_mem_b, ila_io_b;
+        logic [74:0] ila_io_w;
+        logic [76:0] ila_io_r;
+        assign ila_trig  = |wd_stall;
+        assign ila_wd    = wd_stall;
+        assign ila_store = (|hart_trap) || (|wd_stall) ||
+                           axi_core[0].ar_valid || axi_core[0].aw_valid || axi_core[0].w_valid ||
+                           axi_core[0].r_valid  || axi_core[0].b_valid  ||
+                           axi_core[1].ar_valid || axi_core[1].aw_valid || axi_core[1].w_valid ||
+                           axi_core[1].r_valid  || axi_core[1].b_valid;
+        // per hart {pc, commit, wfi, trap, trap_int, cause, frozen, busy, reason}
+        assign ila_hart0 = {hart_pc[0], hart_commit[0], hart_wfi[0], hart_trap[0], hart_trap_int[0], hart_cause[0],
+                            hart_frozen[0], hart_busy[0], hart_reason[0]};
+        if (NumHarts > 1) begin : gen_ila_hart1
+            assign ila_hart1 = {hart_pc[1], hart_commit[1], hart_wfi[1], hart_trap[1], hart_trap_int[1], hart_cause[1],
+                                hart_frozen[1], hart_busy[1], hart_reason[1]};
+        end else begin : gen_no_hart1
+            assign ila_hart1 = '0;
+        end
+        // AR/AW {valid, ready, id, addr, len}, W {valid, ready, last[, strb, data]},
+        // R {valid, ready, id, last, resp[, data]}, B {valid, ready, id, resp}
+        assign ila_mem_ar = {axi_core[0].ar_valid, axi_core[0].ar_ready, axi_core[0].ar_id, axi_core[0].ar_addr, axi_core[0].ar_len};
+        assign ila_mem_aw = {axi_core[0].aw_valid, axi_core[0].aw_ready, axi_core[0].aw_id, axi_core[0].aw_addr, axi_core[0].aw_len};
+        assign ila_mem_w  = {axi_core[0].w_valid, axi_core[0].w_ready, axi_core[0].w_last};
+        assign ila_mem_r  = {axi_core[0].r_valid, axi_core[0].r_ready, axi_core[0].r_id, axi_core[0].r_last, axi_core[0].r_resp};
+        assign ila_mem_b  = {axi_core[0].b_valid, axi_core[0].b_ready, axi_core[0].b_id, axi_core[0].b_resp};
+        assign ila_io_ar  = {axi_core[1].ar_valid, axi_core[1].ar_ready, axi_core[1].ar_id, axi_core[1].ar_addr, axi_core[1].ar_len};
+        assign ila_io_aw  = {axi_core[1].aw_valid, axi_core[1].aw_ready, axi_core[1].aw_id, axi_core[1].aw_addr, axi_core[1].aw_len};
+        assign ila_io_w   = {axi_core[1].w_valid, axi_core[1].w_ready, axi_core[1].w_last, axi_core[1].w_strb, axi_core[1].w_data};
+        assign ila_io_r   = {axi_core[1].r_valid, axi_core[1].r_ready, axi_core[1].r_id, axi_core[1].r_last, axi_core[1].r_resp,
+                             axi_core[1].r_data};
+        assign ila_io_b   = {axi_core[1].b_valid, axi_core[1].b_ready, axi_core[1].b_id, axi_core[1].b_resp};
+
+        // probe widths: ila_vex2_linux in tcl_scripts/create_project.tcl
+        ila_vex2_linux i_ila (
+            .clk     ( clk_core   ),
+            .probe0  ( ila_trig   ),   // trigger: a hart stalled
+            .probe1  ( ila_store  ),   // capture qualifier
+            .probe2  ( ila_wd     ),
+            .probe3  ( ila_cycle  ),
+            .probe4  ( ila_hart0  ),
+            .probe5  ( ila_hart1  ),
+            .probe6  ( ila_mem_ar ),
+            .probe7  ( ila_mem_aw ),
+            .probe8  ( ila_mem_w  ),
+            .probe9  ( ila_mem_r  ),
+            .probe10 ( ila_mem_b  ),
+            .probe11 ( ila_io_ar  ),
+            .probe12 ( ila_io_aw  ),
+            .probe13 ( ila_io_w   ),
+            .probe14 ( ila_io_r   ),
+            .probe15 ( ila_io_b   )
+        );
+    end
+`endif
 
 // -----------------
 // Clock domain crossings

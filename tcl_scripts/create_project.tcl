@@ -76,7 +76,17 @@ foreach f $headers {
     set_property is_global_include true [get_files $f]
 }
 set_property include_dirs $incdirs [get_filesets sources_1]
-set_property verilog_define {TARGET_FPGA TARGET_XILINX TARGET_VIVADO TARGET_SYNTHESIS FPGA_TARGET_XILINX} [get_filesets sources_1]
+set defines {TARGET_FPGA TARGET_XILINX TARGET_VIVADO TARGET_SYNTHESIS FPGA_TARGET_XILINX}
+# vex2_linux: harts of the complex, --cpu-count of the generator arguments of the run
+# (<build_dir>/vexiiriscv_linux/args, written by the Makefile; the generator default is 1)
+set num_harts 1
+if {$core eq "vex2_linux"} {
+    set fh [open [file join $build_dir vexiiriscv_linux args] r]
+    regexp -- {--cpu-count[ =]+([0-9]+)} [read $fh] -> num_harts
+    close $fh
+    lappend defines NUM_HARTS=$num_harts
+}
+set_property verilog_define $defines [get_filesets sources_1]
 
 # reset checker referenced as module by the qdma/hbm block design
 add_files -norecurse -fileset sources_1 [file join $repo hw/cluster/xdma_boot/axi4_boot_check.v]
@@ -86,6 +96,21 @@ add_files -norecurse -fileset sources_1 [file join $repo hw/cluster/xdma_boot/ax
 # -----------------
 source [file join $repo tcl_scripts/gen_clock.tcl]
 source [file join $repo tcl_scripts/qdma_interface.tcl]
+# vex2_linux: ILA of vex2_linux_cd_wrapper (stall watchdog, AXI ports of the complex, hart status).
+# Probe widths as the port list of i_ila there. Capture control (storage qualification) on probe1
+if {$core eq "vex2_linux"} {
+    create_ip -name ila -vendor xilinx.com -library ip -module_name ila_vex2_linux
+    # probe2: the stall bit of each hart
+    set ila_widths [list 1 1 $num_harts 32 46 46 50 50 3 13 12 50 50 75 77 12]
+    set props [list CONFIG.C_NUM_OF_PROBES [llength $ila_widths] CONFIG.C_DATA_DEPTH {8192} \
+                    CONFIG.C_EN_STRG_QUAL {1} CONFIG.C_INPUT_PIPE_STAGES {2} CONFIG.C_ADV_TRIGGER {false} \
+                    CONFIG.ALL_PROBE_SAME_MU_CNT {2}]
+    for {set n 0} {$n < [llength $ila_widths]} {incr n} {
+        lappend props CONFIG.C_PROBE${n}_WIDTH [lindex $ila_widths $n]
+    }
+    set_property -dict $props [get_ips ila_vex2_linux]
+    generate_target {instantiation_template} [get_files ila_vex2_linux.xci]
+}
 if {[get_files -quiet hbm_interface.bd] eq ""} {
     error "block design hbm_interface was not created, see the qdma_interface.tcl messages above"
 }
@@ -107,5 +132,5 @@ set_property USED_IN_SYNTHESIS false [get_files u55_clock_domains.tcl]
 set_property top $top_module($core) [get_filesets sources_1]
 update_compile_order -fileset sources_1
 
-puts "INFO: created [current_project] in $build_dir, top $top_module($core), clocks core $core_freq_mhz, cluster $cluster_freq_mhz, peripherals $periph_freq_mhz MHz"
+puts "INFO: created [current_project] in $build_dir, top $top_module($core), $num_harts harts (vex2_linux), clocks core $core_freq_mhz, cluster $cluster_freq_mhz, peripherals $periph_freq_mhz MHz"
 close_project

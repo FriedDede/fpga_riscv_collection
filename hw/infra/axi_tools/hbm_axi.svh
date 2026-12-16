@@ -219,6 +219,48 @@
   .prefix``_AXI_0_wstrb    (bus.w_strb),                                    \
   .prefix``_AXI_0_wvalid   (bus.w_valid)
 
+// same as HBM_ASSIGN_CHANNEL for a 32 bit bus that sees HBM [0, 4 GiB): HBM address = bus address.
+// The channel must have the HBM_MEM00..07 segments in its address space (S00 in qdma_interface.tcl)
+`define HBM_ASSIGN_CHANNEL_4G(prefix, bus, clk)                                  \
+  .axi_clk_cluster_``prefix (clk),                                          \
+  .prefix``_AXI_0_araddr   ({2'b00, bus.ar_addr[31:0]}),                    \
+  .prefix``_AXI_0_arburst  (bus.ar_burst),                                  \
+  .prefix``_AXI_0_arcache  (bus.ar_cache),                                  \
+  .prefix``_AXI_0_arid     (bus.ar_id),                                     \
+  .prefix``_AXI_0_arlen    (bus.ar_len),                                    \
+  .prefix``_AXI_0_arlock   (bus.ar_lock),                                   \
+  .prefix``_AXI_0_arprot   (bus.ar_prot),                                   \
+  .prefix``_AXI_0_arqos    (bus.ar_qos),                                    \
+  .prefix``_AXI_0_arready  (bus.ar_ready),                                  \
+  .prefix``_AXI_0_arsize   (bus.ar_size),                                   \
+  .prefix``_AXI_0_arvalid  (bus.ar_valid),                                  \
+  .prefix``_AXI_0_awaddr   ({2'b00, bus.aw_addr[31:0]}),                    \
+  .prefix``_AXI_0_awburst  (bus.aw_burst),                                  \
+  .prefix``_AXI_0_awcache  (bus.aw_cache),                                  \
+  .prefix``_AXI_0_awid     (bus.aw_id),                                     \
+  .prefix``_AXI_0_awlen    (bus.aw_len),                                    \
+  .prefix``_AXI_0_awlock   (bus.aw_lock),                                   \
+  .prefix``_AXI_0_awprot   (bus.aw_prot),                                   \
+  .prefix``_AXI_0_awqos    (bus.aw_qos),                                    \
+  .prefix``_AXI_0_awready  (bus.aw_ready),                                  \
+  .prefix``_AXI_0_awsize   (bus.aw_size),                                   \
+  .prefix``_AXI_0_awvalid  (bus.aw_valid),                                  \
+  .prefix``_AXI_0_bid      (bus.b_id),                                      \
+  .prefix``_AXI_0_bready   (bus.b_ready),                                   \
+  .prefix``_AXI_0_bresp    (bus.b_resp),                                    \
+  .prefix``_AXI_0_bvalid   (bus.b_valid),                                   \
+  .prefix``_AXI_0_rdata    (bus.r_data),                                    \
+  .prefix``_AXI_0_rid      (bus.r_id),                                      \
+  .prefix``_AXI_0_rlast    (bus.r_last),                                    \
+  .prefix``_AXI_0_rready   (bus.r_ready),                                   \
+  .prefix``_AXI_0_rresp    (bus.r_resp),                                    \
+  .prefix``_AXI_0_rvalid   (bus.r_valid),                                   \
+  .prefix``_AXI_0_wdata    (bus.w_data),                                    \
+  .prefix``_AXI_0_wlast    (bus.w_last),                                    \
+  .prefix``_AXI_0_wready   (bus.w_ready),                                   \
+  .prefix``_AXI_0_wstrb    (bus.w_strb),                                    \
+  .prefix``_AXI_0_wvalid   (bus.w_valid)
+
 // unused hbm_interface channel: no requests, responses always accepted.
 // clk must be a running clock (e.g. the one of a used channel): the smartconnect of the
 // block design synchronizes its reset in each clock domain

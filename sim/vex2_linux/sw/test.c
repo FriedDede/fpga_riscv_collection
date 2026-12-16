@@ -1,5 +1,5 @@
 // VexiiRiscv Linux cluster (vex2_linux) smoke test:
-// - DRAM: the four HBM windows of the 3.75 GiB DRAM (0x1000_0000 - 0xFFFF_FFFF), written, flushed
+// - DRAM: the four 1 GiB windows of the 3.75 GiB DRAM (0x1000_0000 - 0xFFFF_FFFF), written, flushed
 //   (cbo.flush through the D$ and the L2) and read back from the HBM
 // - atomics (amo*.w, lr/sc)
 // - harts: coherent shared counters (amoadd, lr/sc) and message passing, CLINT IPI to the other harts
@@ -96,7 +96,7 @@ __attribute__((interrupt("machine"), aligned(4))) static void trap_handler(void)
 // -----------------
 // DRAM windows
 // -----------------
-// first and last line of each 1 GiB HBM window (channel S00..S03), one line in the middle of the
+// first and last line of each 1 GiB window of the DRAM, one line in the middle of the
 // first window. The last line (0xFFFF_FFC0) is also checked in the HBM model by tb_vex2_linux
 static const uint32_t dram_lines[] = {
     0x10800000u, 0x3FFFFFC0u, 0x40000000u, 0x7FFFFFC0u,

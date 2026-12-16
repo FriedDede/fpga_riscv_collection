@@ -54,8 +54,10 @@ begin
                 iCounter <= iCounter + 1;
             end if;
 
+            -- one tick every DIVIDER clocks, as the 16550 divisor latch (it was DIVIDER + 1: 115200 baud
+            -- with divisor 27 at 50 MHz came out as 111607). DIVIDER 0 and 1: a tick every clock
             BAUDTICK <= '0';
-            if (iCounter = unsigned(DIVIDER)) then
+            if (iCounter + 1 >= unsigned(DIVIDER)) then
                 iCounter <= (others => '0');
                 BAUDTICK <= '1';
             end if;

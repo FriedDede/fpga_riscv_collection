@@ -1,7 +1,8 @@
 # Copyright 2024 Politecnico di Milano.
 # Solderpad Hardware License, Version 0.51, see LICENSE for details.
 #
-# Description: synthesis, implementation and bitstream of a project made by create_project.tcl
+# Description: synthesis, implementation and bitstream of a project made by create_project.tcl. The bitstream,
+#              the debug probes and the flash image (.mcs/.prm) end up in <project dir>/bitstream
 # Usage: vivado -mode batch -source tcl_scripts/run_impl.tcl -tclargs <project.xpr> <jobs> [synth_strategy] [impl_strategy]
 #        strategies: Vivado run strategy names, empty or omitted = keep the project ones (Vivado defaults)
 # Author: Andrea Motta
@@ -31,15 +32,17 @@ open_run impl_1
 report_timing_summary -max_paths 20 -file $proj_dir/timing_summary.rpt
 report_utilization -hierarchical -hierarchical_depth 3 -file $proj_dir/utilization.rpt
 
-set bit [glob -nocomplain [get_property DIRECTORY [get_runs impl_1]]/*.bit]
-file copy -force $bit $proj_dir/$proj_name.bit
-
 set wns [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 set whs [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -hold]]
-puts "INFO: bitstream $proj_dir/$proj_name.bit"
 puts "INFO: WNS $wns ns, WHS $whs ns (reports in $proj_dir)"
 puts "INFO: strategies [get_property strategy [get_runs synth_1]] / [get_property strategy [get_runs impl_1]]"
 if {$wns < 0 || $whs < 0} {
     puts "CRITICAL WARNING: timing not met"
 }
+set impl_dir [get_property DIRECTORY [get_runs impl_1]]
 close_project
+
+# last step: bitstream, debug probes and flash image in <project>/bitstream
+set export_bitstream_proc_only 1
+source [file join [file dirname [info script]] export_bitstream.tcl]
+export_bitstream $impl_dir $proj_dir/bitstream $proj_name

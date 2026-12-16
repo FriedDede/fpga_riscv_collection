@@ -93,13 +93,14 @@ Every output goes in `build/` (`BUILD_DIR=<dir>` to change it):
 
     make snitch | cva | veer | mini | vex | vex2 | vex2_linux # Vivado project in build/<core>/u55_<core>.xpr
     make bitgen [CORE=<core>] [JOBS=8]    # synthesis, implementation and bitstream of the last (or given) project
+    make bitstream [CORE=<core>]          # only the export of bitgen: .bit/.ltx/.mcs/.prm in build/<core>/bitstream
     make sim-snitch                       # Snitch boot test in xcelium (bootrom -> DRAM payload, mul/div, fpu lsu port)
     make sim-cva6                         # CVA6 boot test in xcelium (bootrom -> DRAM payload, fpu, I$/D$ refills)
     make sim-veer                         # VeeR boot test in xcelium (bootrom -> DRAM payload, DCCM stack, DMA port, I$)
     make sim-mini                         # riscv-mini boot test in xcelium (bootrom -> DRAM payload, D$ write-back)
     make sim-vex                          # VexRiscv boot test in xcelium (bootrom -> DRAM payload, I$/D$, ecall, CLINT irqs)
     make sim-vex2                         # VexiiRiscv boot test in xcelium (bootrom -> DRAM payload, write-back D$ + cbo, ecall, CLINT irqs)
-    make sim-vex2_linux                   # VexiiRiscv Linux cluster test in xcelium (2 coherent harts, 4 HBM channels, atomics, MMU, CLINT/PLIC)
+    make sim-vex2_linux                   # VexiiRiscv Linux cluster test in xcelium (2 coherent harts, 1 HBM channel, atomics, MMU, CLINT/PLIC)
     make clean                            # remove build/
 
 The clocks of the three domains (in MHz, default 50) are set when the project is created:
@@ -115,8 +116,11 @@ The Vivado strategies of `make bitgen` (default: the Vivado defaults) are set wi
 
     make bitgen SYNTH_STRATEGY=Flow_PerfOptimized_high IMPL_STRATEGY=Performance_Explore
 
-`make bitgen` leaves the bitstream `build/<core>/u55_<core>.bit` and the timing and utilization
-reports in the same directory.
+`make bitgen` leaves the timing and utilization reports in `build/<core>`. Its last step
+(`tcl_scripts/export_bitstream.tcl`, alone with `make bitstream`) collects the outputs in `build/<core>/bitstream`:
+`u55_<core>.bit`, the debug probes `u55_<core>.ltx`, and the flash image `u55_<core>.mcs`/`.prm`.
+The flash image targets the u55c configuration memory (mt25qu01g, SPI x1, user image at 0x01002000),
+which is what `tcl_scripts/build_mcs.tcl` programs.
 
 ## Known good configurations
 Configurations that meet timing on the whole design (setup and hold) after `make bitgen`, with
@@ -169,7 +173,7 @@ ISA as configured in this repository:
 - VexiiRiscv: RV32IM + Zicntr, Zicbom (dual issue, 4 KiB I$, 8 KiB write-back D$, BTB + GShare + RAS,
   no MMU), machine mode only, see [hw/cores/vex2/DSE.md](hw/cores/vex2/DSE.md) for the pipeline options, see [hw/README.md](hw/README.md)
 - VexiiRiscv Linux cluster (`vex2_linux`): N coherent RV32IMA harts with M/S/U modes and Sv32 MMU,
-  coherent L2, 3.75 GiB DRAM on four HBM channels, see [hw/cores/vex2/LINUX.md](hw/cores/vex2/LINUX.md)
+  coherent L2, 3.75 GiB DRAM on HBM channel S00, see [hw/cores/vex2/LINUX.md](hw/cores/vex2/LINUX.md)
 - A (Snitch, CVA6): the cores issue the atomics as AXI atomic operations (`aw_atop`), but the HBM
   channel ports of the block design have no `aw_atop`: an atomic to the DRAM reaches it as a plain
   write (an `axi_riscv_atomics` adapter before the HBM channel would be needed)

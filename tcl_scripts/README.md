@@ -9,6 +9,7 @@
     qdma_interface.tcl      // qdma + hbm block design (hbm_interface), used by create_project.tcl
     create_project.tcl      // creates the vivado project of a core (snitch, cva6, veer)
     run_impl.tcl            // synthesis, implementation, bitstream and reports
+    export_bitstream.tcl    // last step of run_impl: .bit, .ltx, .mcs/.prm in <project>/bitstream
     filelists/gen_filelist.py // rtl filelist of a top, following its module/package references
     hw/cluster/tops/u55_snitch_top.sv                  // example top design, xdma to hbm working, no PU attached to hbm axi channel
 

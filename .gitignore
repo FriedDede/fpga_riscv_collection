@@ -40,3 +40,7 @@ gmon.out
 *.project*
 # build outputs (make snitch | cva | veer | mini | vex | vex2 | bitgen | sim-<core>)
 /build/
+
+# SMP bug hunt notes and scripts (local)
+/bug_hunt.md
+/bug_hunt/

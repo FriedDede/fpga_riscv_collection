@@ -19,15 +19,19 @@
 //                0x0400_1000 - 0x0400_1FFF  timer                              iobus -> peripherals
 //                0x0C00_0000 - 0x0C3F_FFFF  PLIC                               inside the complex
 //                0x1000_0000 - 0xFFFF_FFFF  DRAM, 3.75 GiB                     mem -> HBM
-//              The DRAM is split on four HBM channels, one per 1 GiB window of the address space
-//              (S00: 0x1000_0000 - 0x3FFF_FFFF, S01: 0x4000_0000 - 0x7FFF_FFFF, S02: 0x8000_0000 -
-//              0xBFFF_FFFF, S03: 0xC000_0000 - 0xFFFF_FFFF). Channel Sk sees HBM [k GiB, (k+1) GiB):
-//              the HBM address is the physical address (the first 256 MiB of HBM are not reachable
-//              by the cores, the host can use them).
+//              The whole DRAM is on one HBM channel, S00 (its block design segments cover HBM
+//              [0, 4 GiB)): the HBM address is the physical address (the first 256 MiB of HBM are not
+//              reachable by the cores, the host can use them).
 //              PLIC sources: 1 UART, 2..5 timer (2 timers, overflow and compare), 6..8 unused.
 // Author: Andrea Motta
 `include "axi_typedef.svh"
 `include "hbm_axi.svh"
+
+// harts of the complex (--cpu-count of the generator): set by tcl_scripts/create_project.tcl and
+// sim/vex2_linux/Makefile from the generator arguments of the run
+`ifndef NUM_HARTS
+`define NUM_HARTS 2
+`endif
 
 module vex2_linux_u55_xilinx_bd
     import axi_pkg::*;
@@ -47,9 +51,9 @@ module vex2_linux_u55_xilinx_bd
 
 // design parameter
 // a single cluster: one coherent complex (its harts are set by the generator, --cpu-count in
-// VEX2_LINUX_ARGS) that owns the whole 3.75 GiB DRAM, the clock generator gives it one core clock
+// VEX2_LINUX_ARGS) that owns the whole 3.75 GiB DRAM on HBM channel S00, the clock generator gives
+// it one core clock
 localparam PERIF_NUMBER         = 2;            // uart, timer
-localparam DRAM_CH_NUMBER       = 4;            // HBM channels, 1 GiB window each
 localparam NUM_IRQ              = 8;            // PLIC sources of the complex
 
 // axi paramenter
@@ -60,22 +64,6 @@ localparam AxiUserWidth         = 1;
 
 typedef axi_pkg::xbar_rule_32_t  rule_t;
 
-// DRAM xbar: mem port of the complex -> one HBM channel per 1 GiB window
-localparam axi_pkg::xbar_cfg_t dram_xbar_cfg = '{
-    NoSlvPorts:         1,
-    NoMstPorts:         DRAM_CH_NUMBER,
-    MaxMstTrans:        16,
-    MaxSlvTrans:        16,
-    FallThrough:        1'b0,
-    LatencyMode:        axi_pkg::CUT_ALL_PORTS,
-    PipelineStages:     0,
-    AxiIdWidthSlvPorts: AxiIdWidthCore,
-    AxiIdUsedSlvPorts:  AxiIdWidthCore,
-    UniqueIds:          '0,
-    AxiAddrWidth:       AxiAddrWidth,
-    AxiDataWidth:       AxiDataWidth,
-    NoAddrRules:        DRAM_CH_NUMBER
-};
 // io xbar: iobus port of the complex -> bootrom, peripherals
 localparam axi_pkg::xbar_cfg_t io_xbar_cfg = '{
     NoSlvPorts:         1,
@@ -108,19 +96,6 @@ localparam axi_pkg::xbar_cfg_t perif_xbar_cfg = '{
     AxiDataWidth:       AxiDataWidth,
     NoAddrRules:        PERIF_NUMBER
 };
-
-// DRAM windows: channel k serves [k GiB, (k+1) GiB), the first window starts after the io space.
-// end_addr '0 is the end of the address space (axi_xbar addr_decode)
-function automatic rule_t [DRAM_CH_NUMBER-1:0] addr_map_dram_gen ();
-    for (int unsigned k = 0; k < DRAM_CH_NUMBER; k++) begin
-        addr_map_dram_gen[k] = rule_t'{
-            idx:        k,
-            start_addr: (k == 0) ? 32'h1000_0000 : 32'(k) << 30,
-            end_addr:   (k == DRAM_CH_NUMBER-1) ? 32'h0 : 32'(k + 1) << 30,
-            default:    '0
-        };
-    end
-endfunction
 
 function automatic rule_t [1:0] addr_map_io_gen ();
     // bootrom
@@ -156,7 +131,6 @@ function automatic rule_t [PERIF_NUMBER - 1 : 0] addr_map_perif_gen ();
     };
 endfunction
 
-localparam rule_t [DRAM_CH_NUMBER-1:0]   AddrMapDram  = addr_map_dram_gen();
 localparam rule_t [1:0]                  AddrMapIo    = addr_map_io_gen();
 localparam rule_t [PERIF_NUMBER - 1 : 0] AddrMapPerif = addr_map_perif_gen();
 
@@ -165,7 +139,7 @@ AXI_BUS #(
     .AXI_DATA_WIDTH ( AxiDataWidth   ),
     .AXI_ID_WIDTH   ( AxiIdWidthCore ),
     .AXI_USER_WIDTH ( AxiUserWidth   )
-) axi_mem[0:0](), axi_io[0:0](), axi_io2uncore[1:0](), axi_rom(), axi_dram[DRAM_CH_NUMBER-1:0](),
+) axi_mem[0:0](), axi_io[0:0](), axi_io2uncore[1:0](), axi_rom(), axi_dram(),
   axi_uncore2pxbar[0:0](), axi_peripherals[PERIF_NUMBER-1:0]();
 
 // peripheral interrupts, to the PLIC of the complex
@@ -210,7 +184,8 @@ logic master_areset;
         .AxiDataWidth   ( AxiDataWidth   ),
         .AxiUserWidth   ( AxiUserWidth   ),
         .AxiIdWidth     ( AxiIdWidthCore ),
-        .NumIrq         ( NUM_IRQ        )
+        .NumIrq         ( NUM_IRQ        ),
+        .NumHarts       ( `NUM_HARTS     )
     ) i_vex (
         .clk_core_i     ( clk_core        ),
         .clk_cluster_i  ( clk_cluster     ),
@@ -221,26 +196,21 @@ logic master_areset;
         .iobus          ( axi_io[0]       )
     );
 
-    // DRAM: one HBM channel per 1 GiB window
-    axi_xbar_intf #(
-        .AXI_USER_WIDTH ( AxiUserWidth  ),
-        .Cfg            ( dram_xbar_cfg ),
-        .rule_t         ( rule_t        )
-    ) i_dram_xbar (
-        .clk_i                 ( clk_cluster   ),
-        .rst_ni                ( rst_cluster_n ),
-        .test_i                ( 1'b0          ),
-        .slv_ports             ( axi_mem       ),
-        .mst_ports             ( axi_dram      ),
-        .addr_map_i            ( AddrMapDram   ),
-        .en_default_mst_port_i ( '0            ),
-        .default_mst_port_i    ( '0            )
+    // DRAM: the mem port of the complex goes to HBM channel S00 through a register slice
+    axi_cut_intf #(
+        .ADDR_WIDTH ( AxiAddrWidth   ),
+        .DATA_WIDTH ( AxiDataWidth   ),
+        .ID_WIDTH   ( AxiIdWidthCore ),
+        .USER_WIDTH ( AxiUserWidth   )
+    ) i_dram_cut (
+        .clk_i  ( clk_cluster   ),
+        .rst_ni ( rst_cluster_n ),
+        .in     ( axi_mem[0]    ),
+        .out    ( axi_dram      )
     );
-    for (genvar k = 0; k < DRAM_CH_NUMBER; ++k) begin : gen_dram_user
-        // tie unused signal in the hbm channels to 0
-        assign axi_dram[k].b_user = '0;
-        assign axi_dram[k].r_user = '0;
-    end
+    // tie unused signal in the hbm channel to 0
+    assign axi_dram.b_user = '0;
+    assign axi_dram.r_user = '0;
 
     // io: bootrom, peripherals
     axi_xbar_intf #(
@@ -315,15 +285,14 @@ logic master_areset;
 // MEMORY SUBSYSTEM
 // -----------------------
 
-    // channel Sk: 1 GiB window k of the address space, HBM address = physical address ({k, addr[29:0]}).
-    // S04..S11 are unused
+    // channel S00: the whole DRAM, HBM address = physical address. S01..S11 are unused
     logic HBM_REF_CLK, sys_clk, sys_clk_gt, sys_rst_n_c;
     hbm_interface i_hbm_interface (
         .HBM_REF_CLK_0_0    (HBM_REF_CLK),
-        `HBM_ASSIGN_CHANNEL(S00, axi_dram[0], 0, clk_cluster),
-        `HBM_ASSIGN_CHANNEL(S01, axi_dram[1], 1, clk_cluster),
-        `HBM_ASSIGN_CHANNEL(S02, axi_dram[2], 2, clk_cluster),
-        `HBM_ASSIGN_CHANNEL(S03, axi_dram[3], 3, clk_cluster),
+        `HBM_ASSIGN_CHANNEL_4G(S00, axi_dram, clk_cluster),
+        `HBM_TIE_OFF_CHANNEL(S01, clk_cluster),
+        `HBM_TIE_OFF_CHANNEL(S02, clk_cluster),
+        `HBM_TIE_OFF_CHANNEL(S03, clk_cluster),
         `HBM_TIE_OFF_CHANNEL(S04, clk_cluster),
         `HBM_TIE_OFF_CHANNEL(S05, clk_cluster),
         `HBM_TIE_OFF_CHANNEL(S06, clk_cluster),

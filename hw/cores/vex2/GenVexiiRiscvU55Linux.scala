@@ -18,9 +18,19 @@
 //              - interrupts: 8 level sensitive inputs, interrupts(i) is PLIC source i + 1
 //              - one clock domain (clk, reset active high, asynchronous)
 //              - memories initialized to zero (FPGA power-up value, no X in RTL simulation)
+//              - --with-jtag: RISC-V debug module (Debug Spec 1.0) shared by all the harts, reached through a
+//                JTAG instruction port (debug_tck, debug_instruction_*), meant to be driven by a Xilinx
+//                BSCANE2 (vex2_linux_cd_wrapper). The debug module is reset with the complex, ndmreset is
+//                not used. --debug-triggers <n> adds hardware breakpoints
+//              - --with-probes: hart status outputs for an ILA (vex2_linux_cd_wrapper watchdog), one per
+//                signal with hart h in the bits [h*w +: w]: probe_commit (an instruction committed),
+//                probe_pc (its pc, w = 32), probe_wfi, probe_trap / _trap_interrupt / _trap_cause (trap
+//                taken, cause w = 4), probe_frozen (execute pipeline frozen, e.g. by a load or store waiting
+//                for the memory), probe_trap_busy and probe_trap_reason (trap FSM sequence running,
+//                TrapReason w = 4: fence.i/sfence.vma/wfi/...)
 // Usage: compiled together with the VexiiRiscv sources (Makefile), run with
 //        runMain vexiiriscv.u55.GenVexiiRiscvU55Linux <output directory> [options]
-//        options: --cpu-count <n> --l2-bytes <bytes> --l2-ways <n> and the VexiiRiscv ones (ParamSimple,
+//        options: --cpu-count <n> --l2-bytes <bytes> --l2-ways <n> --with-jtag and the VexiiRiscv ones (ParamSimple,
 //        e.g. --decoders 2 --lanes 2 --with-late-alu), applied over the configuration below
 //        (make VEX2_LINUX_ARGS="...")
 // Author: Andrea Motta
@@ -36,11 +46,15 @@ import spinal.lib.bus.misc.SizeMapping
 import spinal.lib.bus.tilelink.coherent.{CacheFiber, FlushArbiter, FlushParam}
 import spinal.lib.bus.tilelink.fabric
 import spinal.lib.bus.tilelink.fabric.Node
+import spinal.lib.cpu.riscv.debug.DebugModuleSocFiber
 import spinal.lib.cpu.riscv.interrupt.{TilelinkClintFiber, TilelinkPlicFiber}
 import spinal.lib.system.tag.{MemoryConnection, MemoryEndpointTag, PMA, VirtualEndpoint}
 import vexiiriscv._
 import vexiiriscv.execute.lsu.LsuPlugin
+import vexiiriscv.misc.TrapPlugin
 import vexiiriscv.soc.TilelinkVexiiRiscvFiber
+import vexiiriscv.test.WhiteboxerPlugin
+import vexiiriscv.execute.ExecutePipelinePlugin
 
 // address map of hw/cluster/tops/u55_vex2_linux_top.sv
 object U55LinuxMap {
@@ -53,8 +67,12 @@ object U55LinuxMap {
   val axiIdWidth = 8                                   // id width of mem_axi and iobus_axi
 }
 
-class VexiiRiscvU55Linux(param: ParamSimple, cpuCount: Int, l2Bytes: Int, l2Ways: Int) extends Component {
+class VexiiRiscvU55Linux(param: ParamSimple, cpuCount: Int, l2Bytes: Int, l2Ways: Int, withJtag: Boolean,
+                         withProbes: Boolean) extends Component {
   val cd = ClockDomain.external("", withReset = true)
+
+  // debug module in the complex domain, its JTAG instruction port in the debug_tck domain (crossed inside)
+  val debug = withJtag generate cd(new DebugModuleSocFiber(withJtagTap = false, withJtagInstruction = true))
 
   val system = cd on new AreaRoot {
     val vexiis = for (hartId <- 0 until cpuCount) yield new TilelinkVexiiRiscvFiber(param.plugins(hartId))
@@ -129,6 +147,7 @@ class VexiiRiscvU55Linux(param: ParamSimple, cpuCount: Int, l2Bytes: Int, l2Ways
       vexii.bind(clint)
       vexii.bind(plic)
     }
+    if (withJtag) vexiis.foreach(debug.bindHart)
     val interrupts = in Bits (U55LinuxMap.interruptCount bits)
     val toPlic = for (i <- 0 until U55LinuxMap.interruptCount) yield new Area {
       val node = plic.createInterruptSlave(i + 1)
@@ -156,6 +175,28 @@ class VexiiRiscvU55Linux(param: ParamSimple, cpuCount: Int, l2Bytes: Int, l2Ways
       println(s"[GenVexiiRiscvU55Linux] mem_axi: ${memAxi.config}")
       println(s"[GenVexiiRiscvU55Linux] io_axi:  ${ioAxi.config}")
     }
+
+    // status of the harts for an ILA, pulled from the core internals (WhiteboxerPlugin, TrapPlugin).
+    // One output per signal, hart h in the bits [h*w +: w] (w: width of the signal), so the wrapper
+    // connects any number of harts
+    val probes = withProbes generate (Fiber build new AreaRoot {
+      def probe(name: String, width: Int)(f: (VexiiRiscv, Int) => Bits): Unit = {
+        val o = out(Bits(cpuCount * width bits)).setName(s"probe_$name")
+        for ((vexii, h) <- vexiis.zipWithIndex) o(h * width, width bits) := f(vexii.logic.core, h).resize(width)
+      }
+      for (vexii <- vexiis)
+        assert(vexii.logic.core.host[WhiteboxerPlugin].logic.commits.ports.size == 1, "--with-probes: single issue harts only")
+      def wb(c: VexiiRiscv) = c.host[WhiteboxerPlugin].logic
+      probe("commit", 1)((c, h) => wb(c).commits.ports(0).valid.pull().asBits)
+      probe("pc", 32)((c, h) => wb(c).commits.ports(0).pc.pull().asBits)
+      probe("wfi", 1)((c, h) => wb(c).wfi.pull()(0).asBits)
+      probe("trap", 1)((c, h) => wb(c).trap.ports(0).valid.pull().asBits)
+      probe("trap_interrupt", 1)((c, h) => wb(c).trap.ports(0).interrupt.pull().asBits)
+      probe("trap_cause", 4)((c, h) => wb(c).trap.ports(0).cause.pull().asBits)
+      probe("frozen", 1)((c, h) => wb(c).perf.executeFreezed.pull().asBits)
+      probe("trap_busy", 1)((c, h) => c.host[TrapPlugin].api.harts(0).fsmBusy.pull().asBits)
+      probe("trap_reason", 4)((c, h) => c.host[TrapPlugin].logic.harts(0).trap.pending.state.code.pull().asBits)
+    })
   }
 }
 
@@ -166,6 +207,8 @@ object GenVexiiRiscvU55Linux extends App {
   var cpuCount = 1
   var l2Bytes  = 64 * 1024
   var l2Ways   = 4
+  var withJtag = false
+  var withProbes = false
 
   val param = new ParamSimple()
   param.xlen = 32
@@ -208,10 +251,15 @@ object GenVexiiRiscvU55Linux extends App {
     opt[Int]("cpu-count").action { (v, c) => cpuCount = v }.text("number of harts, default 1")
     opt[Int]("l2-bytes").action { (v, c) => l2Bytes = v }.text("L2 size in bytes, default 65536")
     opt[Int]("l2-ways").action { (v, c) => l2Ways = v }.text("L2 ways, default 4")
+    opt[Unit]("with-jtag").action { (v, c) => withJtag = true; param.privParam.withDebug = true }
+      .text("debug module with a JTAG instruction port (BSCANE2), default off")
+    opt[Unit]("with-probes").action { (v, c) => withProbes = true }
+      .text("per hart status outputs for an ILA (probe_<h>_*), default off")
     param.addOptions(this)
   }.parse(extraArgs, ()).nonEmpty, "bad options: " + extraArgs.mkString(" "))
   println("[GenVexiiRiscvU55Linux] options: " + extraArgs.mkString(" "))
   assert(param.lsuL1Coherency, "the vex2_linux cluster is coherent")
+  assert(!withJtag || param.privParam.withDebug, "--with-jtag needs the privileged debug of the harts")
   assert(l2Bytes > 0, "the L2 is mandatory: it executes the Zicbom flushes of the coherent harts")
 
   // the memories (register file, I$/D$/L2 ways, BTB, GShare, TLBs) have no reset: initialize them to zero as
@@ -245,5 +293,5 @@ object GenVexiiRiscvU55Linux extends App {
   SpinalConfig(targetDirectory = targetDirectory, inlineRom = true, privateNamespace = true)
     .addTransformationPhase(new PhaseZeroInitMems)
     .addTransformationPhase(new PhaseZeroInitRegs)
-    .generateVerilog(new VexiiRiscvU55Linux(param, cpuCount, l2Bytes, l2Ways).setDefinitionName("VexiiRiscvU55Linux"))
+    .generateVerilog(new VexiiRiscvU55Linux(param, cpuCount, l2Bytes, l2Ways, withJtag, withProbes).setDefinitionName("VexiiRiscvU55Linux"))
 }

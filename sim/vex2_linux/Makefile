@@ -13,7 +13,7 @@
 #   make TEST=sw/stress.c HBM_OOO=1 TEST_FLAGS=-DSHARED_BASE=0x3FFF0000u  the same with the out of order HBM
 #                   model (hbm_sim_ooo_chan of sim/models/hbm_interface_sim.sv: random latencies, responses out of
 #                   order across ids, writes visible at their B; SIM_ARGS=+HBM_OOO_SEED=<n> +HBM_OOO_LAT=<cycles>
-#                   +HBM_OOO_INORDER=1 ...) and the shared lines across the S00/S01 windows
+#                   +HBM_OOO_INORDER=1 ...) and the shared lines across 0x4000_0000
 #   make opensbi-smp  OpenSBI + sw/smp_smode.c in S mode: HSM, SBI timer and IPIs, wfi, shared atomics on all
 #                   harts (what Linux needs from the second hart), outputs opensbi_smp.log
 # The payload knows the number of harts of the cluster (NUM_HARTS, --cpu-count of the generator args)

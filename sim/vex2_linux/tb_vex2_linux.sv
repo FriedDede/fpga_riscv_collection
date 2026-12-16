@@ -12,8 +12,8 @@
 //              The FPGA top is simulated as is, hbm_interface (four modeled channels) and the clock
 //              wizards are replaced by models. The payload in DRAM (+DRAM_HEX, HBM address = physical
 //              address) reports its result writing TOHOST: 1 = pass, any other value = fail. UART
-//              output is printed on the console. On pass, the last DRAM line (0xFFFF_FFC0, HBM channel
-//              S03) written by sw/test.c is checked in the HBM model. With +CONSOLE_PASS=<text> the test
+//              output is printed on the console. On pass, the last DRAM line (0xFFFF_FFC0, top of the
+//              DRAM) written by sw/test.c is checked in the HBM model. With +CONSOLE_PASS=<text> the test
 //              passes when a UART line contains <text> instead (payloads without tohost, e.g. OpenSBI).
 // Author: Andrea Motta
 
