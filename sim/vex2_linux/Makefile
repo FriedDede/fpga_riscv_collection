@@ -6,6 +6,16 @@
 #   make            build the payload, compile and run
 #   make GUI=1      same, with simvision
 #   make TEST=<file.c>   another payload (crt0.S + uart.c + TEST), outputs <name>.elf/.hex/.log
+#   make opensbi    boot stub + OpenSBI of sw/vex2_linux (its make sim-hex) up to the end of the OpenSBI
+#                   banner (UART at 3.125 Mbaud, no kernel), outputs opensbi.log
+#   make TEST=sw/stress.c  coherence / memory stress (false sharing over the L2, read only pattern, 64 KiB of
+#                   code), make stress-bin: the same for the board
+#   make TEST=sw/stress.c HBM_OOO=1 TEST_FLAGS=-DSHARED_BASE=0x3FFF0000u  the same with the out of order HBM
+#                   model (hbm_sim_ooo_chan of sim/models/hbm_interface_sim.sv: random latencies, responses out of
+#                   order across ids, writes visible at their B; SIM_ARGS=+HBM_OOO_SEED=<n> +HBM_OOO_LAT=<cycles>
+#                   +HBM_OOO_INORDER=1 ...) and the shared lines across the S00/S01 windows
+#   make opensbi-smp  OpenSBI + sw/smp_smode.c in S mode: HSM, SBI timer and IPIs, wfi, shared atomics on all
+#                   harts (what Linux needs from the second hart), outputs opensbi_smp.log
 # The payload knows the number of harts of the cluster (NUM_HARTS, --cpu-count of the generator args)
 
 REPO        := $(abspath ../..)
@@ -17,6 +27,10 @@ PYTHON      ?= python3
 XRUN        ?= xrun
 VIVADO_ROOT ?= $(abspath $(dir $(shell which vivado))/..)
 GUI         ?= 0
+# 1: out of order HBM channels (hbm_sim_ooo_chan)
+HBM_OOO     ?= 0
+# extra defines of the payload (TEST), e.g. -DSHARED_BASE=0x3FFF0000u
+TEST_FLAGS  ?=
 # simulated clocks (cluster, core), default 62.5 / ~77 MHz, e.g. CLUSTER_PERIOD=4ns CORE_PERIOD=4ns
 CLUSTER_PERIOD ?= 16ns
 CORE_PERIOD    ?= 13ns
@@ -38,30 +52,82 @@ XRUN_FLAGS  = -64bit -sv -v93 -timescale 1ns/1ps -access +rwc -licqueue \
 ifeq ($(GUI),1)
 XRUN_FLAGS += -gui
 endif
+ifeq ($(HBM_OOO),1)
+XRUN_FLAGS += +define+HBM_SIM_OOO
+endif
 
-.PHONY: run clean
+.PHONY: run opensbi opensbi-smp stress-bin smp-smode-bin clean FORCE
 
-run: $(BUILD_DIR)/$(TEST_NAME).hex $(BUILD_DIR)/vex2_linux.f
-	cd $(BUILD_DIR) && $(XRUN) $(XRUN_FLAGS) -l $(TEST_NAME).log \
+# $(1) log name, $(2) extra plusargs
+XRUN_CMD = cd $(BUILD_DIR) && $(XRUN) $(XRUN_FLAGS) -l $(1).log \
 		-f $(BUILD_DIR)/vex2_linux.f \
 		$(abspath ../models/hbm_interface_sim.sv ../models/xlnx_clk_gen_sim.sv tb_vex2_linux.sv) \
-		$(VIVADO_ROOT)/data/verilog/src/glbl.v \
-		+DRAM_HEX=$(BUILD_DIR)/$(TEST_NAME).hex +MAX_CYCLES=$(MAX_CYCLES)
+		$(VIVADO_ROOT)/data/verilog/src/glbl.v +MAX_CYCLES=$(MAX_CYCLES) $(SIM_ARGS) $(2)
+
+run: $(BUILD_DIR)/$(TEST_NAME).hex $(BUILD_DIR)/vex2_linux.f
+	$(call XRUN_CMD,$(TEST_NAME),+DRAM_HEX=$(BUILD_DIR)/$(TEST_NAME).hex)
 	@grep -q "\[tb_vex2_linux\] tohost.*PASS" $(BUILD_DIR)/$(TEST_NAME).log
+
+# OpenSBI smoke test: the device tree of sw/vex2_linux with the harts of the simulated cluster.
+# Its UART is at 3.125 Mbaud (divisor 1 at 50 MHz)
+SW_LINUX    ?= $(REPO)/sw/vex2_linux
+opensbi: $(BUILD_DIR)/vex2_linux.f FORCE
+	$(MAKE) -C $(SW_LINUX) sim-hex HARTS=$(NUM_HARTS) SIM_DIR=$(BUILD_DIR)/opensbi
+	$(call XRUN_CMD,opensbi,+DRAM_HEX=$(BUILD_DIR)/opensbi/opensbi.hex +UART_BAUD=3125000 +CONSOLE_PASS=MEDELEG)
+	@grep -q "\[tb_vex2_linux\] console.*PASS" $(BUILD_DIR)/opensbi.log
 
 # rtl sources with absolute paths
 $(BUILD_DIR)/vex2_linux.f: $(REPO)/tcl_scripts/filelists/gen_filelist.py $(VEX2_LINUX_RTL) $(BOOTROM)
 	mkdir -p $(BUILD_DIR)
 	$(PYTHON) -I $(word 1,$^) vex2_linux --bootrom $(BOOTROM) --vex2-linux-rtl $(VEX2_LINUX_RTL) | sed -e 's#^+incdir+\([^/]\)#+incdir+$(REPO)/\1#' -e '/^[^+/]/s#^#$(REPO)/#' > $@
 
-$(BUILD_DIR)/$(TEST_NAME).elf: $(SW_SRCS) sw/link.ld $(VEX2_LINUX_RTL)
+$(BUILD_DIR)/$(TEST_NAME).elf: $(SW_SRCS) sw/link.ld $(VEX2_LINUX_RTL) FORCE
 	mkdir -p $(BUILD_DIR)
-	$(CROSSCOMPILE)gcc $(SW_CFLAGS) -Tsw/link.ld $(SW_SRCS) -lgcc -o $@
+	$(CROSSCOMPILE)gcc $(SW_CFLAGS) $(TEST_FLAGS) -Tsw/link.ld $(SW_SRCS) -lgcc -o $@
 	$(CROSSCOMPILE)objdump -d $@ > $(BUILD_DIR)/$(TEST_NAME).dump
 
 # the HBM address of a byte is its physical address
 $(BUILD_DIR)/$(TEST_NAME).hex: $(BUILD_DIR)/$(TEST_NAME).elf
 	$(CROSSCOMPILE)objcopy -O verilog $< $@
 
+# S mode SMP test on top of OpenSBI: sw/smp_smode.c at the kernel address (0x1040_0000)
+SMODE_CFLAGS = -O2 -g -march=rv32ima_zicsr_zifencei -mabi=ilp32 -mcmodel=medany -Wall -nostdlib -nostartfiles \
+               -ffreestanding -fno-tree-loop-distribute-patterns
+$(BUILD_DIR)/smp_smode.hex: sw/smp_smode.S sw/smp_smode.c sw/link_smode.ld
+	mkdir -p $(BUILD_DIR)
+	$(CROSSCOMPILE)gcc $(SMODE_CFLAGS) -Tsw/link_smode.ld sw/smp_smode.S sw/smp_smode.c -lgcc -o $(BUILD_DIR)/smp_smode.elf
+	$(CROSSCOMPILE)objdump -d $(BUILD_DIR)/smp_smode.elf > $(BUILD_DIR)/smp_smode.dump
+	$(CROSSCOMPILE)objcopy -O verilog $(BUILD_DIR)/smp_smode.elf $@
+
+opensbi-smp: $(BUILD_DIR)/vex2_linux.f $(BUILD_DIR)/smp_smode.hex FORCE
+	$(MAKE) -C $(SW_LINUX) sim-hex HARTS=$(NUM_HARTS) SIM_DIR=$(BUILD_DIR)/opensbi
+	cat $(BUILD_DIR)/opensbi/opensbi.hex $(BUILD_DIR)/smp_smode.hex > $(BUILD_DIR)/opensbi_smp.hex
+	$(call XRUN_CMD,opensbi_smp,+DRAM_HEX=$(BUILD_DIR)/opensbi_smp.hex +UART_BAUD=3125000 +CONSOLE_PASS=SMP_SMODE_DONE)
+	@grep -q "^SMP_SMODE_DONE PASS" $(BUILD_DIR)/opensbi_smp.log
+
+# board build of sw/stress.c (bigger regions, many rounds): load stress_board.bin at 0x1000_1000 (its first
+# section, tohost) with sw/host_driver/qdma/load_payload.o, then reset_cluster.o; output on the UART.
+# UART_CLK=47923200 for bitstreams with the old apb_uart divisor
+STRESS_BOARD_FLAGS ?= -DSTRESS_ROUNDS=1000 -DSTRESS_ITERS=1000000 -DSTRESS_SHARED_KB=1024 -DSTRESS_RO_KB=4096
+UART_CLK    ?= 50000000
+stress-bin: sw/crt0.S sw/stress.c sw/link.ld $(VEX2_LINUX_RTL)
+	mkdir -p $(BUILD_DIR)
+	$(CROSSCOMPILE)gcc $(SW_CFLAGS) $(STRESS_BOARD_FLAGS) -DUART_CLK=$(UART_CLK) -Tsw/link.ld \
+		sw/crt0.S sw/stress.c $(REPO)/bootrom_u55/src/uart.c -lgcc -o $(BUILD_DIR)/stress_board.elf
+	$(CROSSCOMPILE)objcopy -O binary $(BUILD_DIR)/stress_board.elf $(BUILD_DIR)/stress_board.bin
+	@echo "load $(BUILD_DIR)/stress_board.bin at 0x10001000 ($(NUM_HARTS) harts)"
+
+# board build of sw/smp_smode.c, many rounds: load the boot stub and OpenSBI of sw/vex2_linux (make opensbi there)
+# and smp_smode_board.bin at 0x1040_0000 (the kernel address), then reset_cluster.o
+SMP_BOARD_FLAGS ?= -DSMP_ROUNDS=20000 -DSMP_PRINT=200 -DMM_ITERS=32 -DPTE_ITERS=32
+smp-smode-bin: sw/smp_smode.S sw/smp_smode.c sw/link_smode.ld
+	mkdir -p $(BUILD_DIR)
+	$(CROSSCOMPILE)gcc $(SMODE_CFLAGS) $(SMP_BOARD_FLAGS) -Tsw/link_smode.ld sw/smp_smode.S sw/smp_smode.c -lgcc \
+		-o $(BUILD_DIR)/smp_smode_board.elf
+	$(CROSSCOMPILE)objcopy -O binary $(BUILD_DIR)/smp_smode_board.elf $(BUILD_DIR)/smp_smode_board.bin
+	@echo "load $(BUILD_DIR)/smp_smode_board.bin at 0x10400000"
+
 clean:
 	rm -rf $(BUILD_DIR)
+
+FORCE:

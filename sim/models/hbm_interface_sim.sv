@@ -214,10 +214,258 @@ module hbm_interface (
         end                                                                                       \
     end
 
+`ifdef HBM_SIM_OOO
+    // out of order channels (hbm_sim_ooo_chan below)
+`define HBM_SIM_OOO_CHANNEL(prefix, k)                                                           \
+    hbm_sim_ooo_chan #(.Chan(k)) i_ooo_``prefix (                                               \
+        .clk(axi_clk_cluster_``prefix), .rst_ni(sys_rst_n_0),                                   \
+        .araddr(prefix``_AXI_0_araddr), .arburst(prefix``_AXI_0_arburst), .arid(prefix``_AXI_0_arid), \
+        .arlen(prefix``_AXI_0_arlen), .arsize(prefix``_AXI_0_arsize), .arvalid(prefix``_AXI_0_arvalid), \
+        .arready(prefix``_AXI_0_arready),                                                       \
+        .rdata(prefix``_AXI_0_rdata), .rid(prefix``_AXI_0_rid), .rlast(prefix``_AXI_0_rlast),  \
+        .rresp(prefix``_AXI_0_rresp), .rvalid(prefix``_AXI_0_rvalid), .rready(prefix``_AXI_0_rready), \
+        .awaddr(prefix``_AXI_0_awaddr), .awburst(prefix``_AXI_0_awburst), .awid(prefix``_AXI_0_awid), \
+        .awlen(prefix``_AXI_0_awlen), .awsize(prefix``_AXI_0_awsize), .awvalid(prefix``_AXI_0_awvalid), \
+        .awready(prefix``_AXI_0_awready),                                                       \
+        .wdata(prefix``_AXI_0_wdata), .wstrb(prefix``_AXI_0_wstrb), .wlast(prefix``_AXI_0_wlast), \
+        .wvalid(prefix``_AXI_0_wvalid), .wready(prefix``_AXI_0_wready),                         \
+        .bid(prefix``_AXI_0_bid), .bresp(prefix``_AXI_0_bresp), .bvalid(prefix``_AXI_0_bvalid), \
+        .bready(prefix``_AXI_0_bready));
+    `HBM_SIM_OOO_CHANNEL(S00, 0)
+    `HBM_SIM_OOO_CHANNEL(S01, 1)
+    `HBM_SIM_OOO_CHANNEL(S02, 2)
+    `HBM_SIM_OOO_CHANNEL(S03, 3)
+    `undef HBM_SIM_OOO_CHANNEL
+`else
     `HBM_SIM_CHANNEL(S00)
     `HBM_SIM_CHANNEL(S01)
     `HBM_SIM_CHANNEL(S02)
     `HBM_SIM_CHANNEL(S03)
+`endif
     `undef HBM_SIM_CHANNEL
 
+endmodule
+
+// Out of order channel of hbm_interface (+define+HBM_SIM_OOO), on the shared hbm_interface.mem: what the
+// SmartConnect + HBM may legally do, as adversarial as AXI allows
+//   - up to MaxRd reads and MaxWr writes accepted, each completes after a random latency
+//     (0 .. +HBM_OOO_LAT cycles, default 64)
+//   - responses in any order across ids, in order within an id; read bursts not interleaved
+//   - a write reaches the memory when its B is given (a read accepted before that B may return the old data);
+//     read data is taken from the memory beat by beat, when the beat is given
+//   - random valid/ready gaps (+HBM_OOO_GAP percent, default 25)
+//   - +HBM_OOO_INORDER=1: responses in acceptance order (reads and writes still independent), as a
+//     SmartConnect slot with a single thread
+//   - +HBM_OOO_SEED=<n> (default 1)
+// At the end: transactions and responses given out of acceptance order, per channel
+module hbm_sim_ooo_chan #(
+    parameter int unsigned Chan  = 0,
+    parameter int unsigned MaxRd = 8,
+    parameter int unsigned MaxWr = 8
+) (
+    input  logic        clk,
+    input  logic        rst_ni,
+    input  logic [33:0] araddr,
+    input  logic [1:0]  arburst,
+    input  logic [11:0] arid,
+    input  logic [7:0]  arlen,
+    input  logic [2:0]  arsize,
+    input  logic        arvalid,
+    output logic        arready,
+    output logic [63:0] rdata,
+    output logic [11:0] rid,
+    output logic        rlast,
+    output logic [1:0]  rresp,
+    output logic        rvalid,
+    input  logic        rready,
+    input  logic [33:0] awaddr,
+    input  logic [1:0]  awburst,
+    input  logic [11:0] awid,
+    input  logic [7:0]  awlen,
+    input  logic [2:0]  awsize,
+    input  logic        awvalid,
+    output logic        awready,
+    input  logic [63:0] wdata,
+    input  logic [7:0]  wstrb,
+    input  logic        wlast,
+    input  logic        wvalid,
+    output logic        wready,
+    output logic [11:0] bid,
+    output logic [1:0]  bresp,
+    output logic        bvalid,
+    input  logic        bready
+);
+    typedef struct {
+        int unsigned     sn;      // acceptance number
+        logic [11:0]     id;
+        logic [33:0]     addr;    // next beat
+        logic [7:0]      len;     // beats left - 1
+        logic [2:0]      size;
+        logic [1:0]      burst;
+        bit              wdone;   // write: all W beats received
+        longint unsigned due;     // response allowed from this cycle
+    } ax_t;
+    typedef struct { logic [33:0] addr; logic [63:0] data; logic [7:0] strb; } wbeat_t;
+
+    int unsigned lat = 64, gap = 25, inorder = 0, seed = 1;
+    longint unsigned now;
+    ax_t    ar_q[$], aw_q[$], r_cur;
+    bit     r_act, b_act;
+    int unsigned b_sn, rd_sn, wr_sn;
+    wbeat_t wbeats[int unsigned][$];
+    longint unsigned n_rd, n_wr, n_rd_ooo, n_wr_ooo;
+
+    assign rresp = axi_pkg::RESP_OKAY;
+    assign bresp = axi_pkg::RESP_OKAY;
+
+    initial begin
+        void'($value$plusargs("HBM_OOO_LAT=%d", lat));
+        void'($value$plusargs("HBM_OOO_GAP=%d", gap));
+        void'($value$plusargs("HBM_OOO_INORDER=%d", inorder));
+        void'($value$plusargs("HBM_OOO_SEED=%d", seed));
+    end
+
+    function automatic logic [33:0] nxt(logic [33:0] a, logic [2:0] size, logic [1:0] burst);
+        return (burst == axi_pkg::BURST_FIXED) ? a : a + (34'd1 << size);
+    endfunction
+
+    function automatic logic [63:0] rd64(logic [33:0] a);
+        logic [63:0] d;
+        for (int b = 0; b < 8; b++) begin
+            logic [33:0] x;
+            x = (a & ~34'h7) + b;
+            d[8*b +: 8] = hbm_interface.mem.exists(x) ? hbm_interface.mem[x] : 8'h00;
+        end
+        return d;
+    endfunction
+
+    // index of the response to give: an entry that is due and the oldest of its id (in order mode: the oldest)
+    function automatic int pick(ref ax_t q[$], input bit need_wdone);
+        int cand[$];
+        for (int i = 0; i < q.size(); i++) begin
+            bit older_same_id = 0;
+            for (int j = 0; j < i; j++) if (q[j].id == q[i].id) older_same_id = 1;
+            if (inorder && i != 0) break;
+            if (!older_same_id && q[i].due <= now && (!need_wdone || q[i].wdone)) cand.push_back(i);
+        end
+        if (cand.size() == 0) return -1;
+        return cand[$urandom_range(cand.size() - 1)];
+    endfunction
+
+    function automatic bit go();
+        return $urandom_range(99) >= gap;
+    endfunction
+
+    always @(posedge clk or negedge rst_ni) begin
+        if (!rst_ni) begin
+            arready <= 1'b0; awready <= 1'b0; wready <= 1'b0; rvalid <= 1'b0; bvalid <= 1'b0;
+            rlast <= 1'b0; rdata <= '0; rid <= '0; bid <= '0;
+            ar_q.delete(); aw_q.delete(); wbeats.delete();
+            r_act = 0; b_act = 0; now = 0; rd_sn = 0; wr_sn = 0;
+            process::self().srandom(seed * 16 + Chan);
+        end else begin
+            int i;
+            bit r_hs, b_hs;
+            now++;
+            r_hs = rvalid && rready;
+            b_hs = bvalid && bready;
+            // requests (handshakes of the values before this edge)
+            if (arvalid && arready)
+                ar_q.push_back('{rd_sn++, arid, araddr, arlen, arsize, arburst, 1'b0, now + $urandom_range(lat)});
+            if (awvalid && awready)
+                aw_q.push_back('{wr_sn++, awid, awaddr, awlen, awsize, awburst, 1'b0, 0});
+            if (wvalid && wready) begin
+                for (i = 0; i < aw_q.size() && aw_q[i].wdone; i++) ;
+                if (i == aw_q.size()) $fatal(1, "[hbm_sim_ooo_chan %0d] W beat without AW", Chan);
+                wbeats[aw_q[i].sn].push_back('{aw_q[i].addr, wdata, wstrb});
+                aw_q[i].addr = nxt(aw_q[i].addr, aw_q[i].size, aw_q[i].burst);
+                if (wlast) begin
+                    aw_q[i].wdone = 1;
+                    aw_q[i].due   = now + $urandom_range(lat);
+                end
+            end
+            // R: the burst in progress, else a new one
+            if (r_hs) begin
+                if (r_cur.len == 0) r_act = 0;
+                else begin
+                    r_cur.addr = nxt(r_cur.addr, r_cur.size, r_cur.burst);
+                    r_cur.len--;
+                end
+            end
+            if (!r_act) begin
+                i = pick(ar_q, 0);
+                if (i >= 0) begin
+                    if (i != 0) begin
+                        n_rd_ooo++;
+                        $display("[hbm_sim_ooo_chan %0d] @%0d read out of order: sn %0d id %h addr %h before sn %0d id %h addr %h",
+                                 Chan, now, ar_q[i].sn, ar_q[i].id, ar_q[i].addr, ar_q[0].sn, ar_q[0].id, ar_q[0].addr);
+                    end
+                    n_rd++;
+                    r_cur = ar_q[i];
+                    ar_q.delete(i);
+                    r_act = 1;
+                end
+            end
+            if (!(rvalid && !rready)) begin            // a beat given stays until taken
+                if (r_act && go()) begin
+                    rvalid <= 1'b1;
+                    rid    <= r_cur.id;
+                    rlast  <= (r_cur.len == 0);
+                    rdata  <= rd64(r_cur.addr);
+                end else begin
+                    rvalid <= 1'b0;
+                end
+            end
+            // B: the write is committed to the memory when its response is given
+            if (b_hs) begin
+                for (i = 0; i < aw_q.size(); i++) if (aw_q[i].sn == b_sn) break;
+                aw_q.delete(i);
+                b_act = 0;
+            end
+            if (!b_act) begin
+                bvalid <= 1'b0;
+                i = go() ? pick(aw_q, 1) : -1;
+                if (i >= 0) begin
+                    wbeat_t ws[$];
+                    if (i != 0) begin
+                        n_wr_ooo++;
+                        $display("[hbm_sim_ooo_chan %0d] @%0d write out of order: sn %0d id %h addr %h before sn %0d id %h",
+                                 Chan, now, aw_q[i].sn, aw_q[i].id, aw_q[i].addr, aw_q[0].sn, aw_q[0].id);
+                    end
+                    n_wr++;
+                    ws = wbeats[aw_q[i].sn];
+                    foreach (ws[k])
+                        for (int b = 0; b < 8; b++)
+                            if (ws[k].strb[b]) hbm_interface.mem[(ws[k].addr & ~34'h7) + b] = ws[k].data[8*b +: 8];
+                    wbeats.delete(aw_q[i].sn);
+                    b_sn   = aw_q[i].sn;
+                    b_act  = 1;
+                    bvalid <= 1'b1;
+                    bid    <= aw_q[i].id;
+                end
+            end
+            // ready: room for the request, W only for an accepted AW still missing data
+            arready <= (ar_q.size() < MaxRd) && go();
+            awready <= (aw_q.size() < MaxWr) && go();
+            begin
+                bit wpend;
+                wpend = 0;
+                foreach (aw_q[k]) if (!aw_q[k].wdone) wpend = 1;
+                wready <= wpend && go();
+            end
+        end
+    end
+
+    final if (n_rd + n_wr != 0) begin
+        $display("[hbm_sim_ooo_chan %0d] reads %0d (%0d out of order), writes %0d (%0d out of order)",
+                 Chan, n_rd, n_rd_ooo, n_wr, n_wr_ooo);
+        $display("[hbm_sim_ooo_chan %0d] now %0d: ar %b/%b aw %b/%b w %b/%b r %b/%b b %b/%b, r_act %0d b_act %0d",
+                 Chan, now, arvalid, arready, awvalid, awready, wvalid, wready, rvalid, rready, bvalid, bready,
+                 r_act, b_act);
+        foreach (ar_q[k]) $display("    ar sn %0d id %h addr %h len %0d due %0d", ar_q[k].sn, ar_q[k].id,
+                                   ar_q[k].addr, ar_q[k].len, ar_q[k].due);
+        foreach (aw_q[k]) $display("    aw sn %0d id %h addr %h len %0d wdone %0d due %0d", aw_q[k].sn, aw_q[k].id,
+                                   aw_q[k].addr, aw_q[k].len, aw_q[k].wdone, aw_q[k].due);
+        if (r_act) $display("    r_cur sn %0d id %h addr %h len %0d", r_cur.sn, r_cur.id, r_cur.addr, r_cur.len);
+    end
 endmodule

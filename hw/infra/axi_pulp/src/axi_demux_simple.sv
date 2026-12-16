@@ -379,6 +379,31 @@ module axi_demux_simple #(
 
     logic [cf_math_pkg::idx_width(NoMstPorts)-1:0] r_idx;
 
+    // snitch_u55: R bursts are not interleaved, the grant is held from the first beat of a burst to its
+    // r_last (AXI allows interleaving R beats of different ids, but the TileLink to AXI bridges of the
+    // VexiiRiscv complex forward the R beats as they come and TileLink bursts cannot be interleaved:
+    // the coherent L2 counted the beats of two refills together, wrong data in the lines and a refill
+    // that never completes)
+    logic                                          r_lock_q;
+    logic [cf_math_pkg::idx_width(NoMstPorts)-1:0] r_lock_idx_q;
+    logic [NoMstPorts-1:0]                         mst_r_valids_arb;
+    always_comb begin
+      mst_r_valids_arb = mst_r_valids;
+      if (r_lock_q) begin
+        mst_r_valids_arb               = '0;
+        mst_r_valids_arb[r_lock_idx_q] = mst_r_valids[r_lock_idx_q];
+      end
+    end
+    always_ff @(posedge clk_i or negedge rst_ni) begin
+      if (!rst_ni) begin
+        r_lock_q     <= 1'b0;
+        r_lock_idx_q <= '0;
+      end else if (slv_resp_o.r_valid && slv_req_i.r_ready) begin
+        r_lock_q     <= !slv_resp_o.r.last;
+        r_lock_idx_q <= r_idx;
+      end
+    end
+
     // Arbitration of the different r responses
     rr_arb_tree #(
       .NumIn    ( NoMstPorts ),
@@ -390,7 +415,7 @@ module axi_demux_simple #(
       .rst_ni ( rst_ni        ),
       .flush_i( 1'b0          ),
       .rr_i   ( '0            ),
-      .req_i  ( mst_r_valids  ),
+      .req_i  ( mst_r_valids_arb ),
       .gnt_o  ( mst_r_readies ),
       .data_i ( '0            ),
       .gnt_i  ( slv_req_i.r_ready   ),
